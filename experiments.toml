@@ -1,0 +1,46 @@
+[settings]
+trellis = "/Users/tp/code/trellis2mlx"
+python = "/Users/tp/code/trellis2mlx/.venv/bin/python"
+steps = 12
+order = ["03", "04", "05", "01", "02", "06"]
+
+[[experiments]]
+id = "01"
+label = "Original drawing"
+image = "body-stylized.png"
+resolution = 512
+seed = 42
+
+[[experiments]]
+id = "02"
+label = "Stylized-realistic render"
+image = "body-stylized-realism.png"
+resolution = 512
+seed = 42
+
+[[experiments]]
+id = "03"
+label = "Facial portrait"
+image = "head.png"
+resolution = 512
+seed = 42
+
+[[experiments]]
+id = "04"
+label = "Facial portrait"
+image = "head.png"
+resolution = 512
+seed = 123
+
+[[experiments]]
+id = "05"
+label = "Facial portrait"
+image = "head.png"
+resolution = 512
+seed = 456
+
+[[experiments]]
+id = "06"
+label = "Best facial input"
+resolution = 768
+selection = "selection.toml"

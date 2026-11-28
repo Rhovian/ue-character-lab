@@ -1,0 +1,109 @@
+{
+  "cleanup": {
+    "source": "/Users/tp/code/ue-character-lab/runs/06/model.glb",
+    "source_sha256": "867c511548821765459e41bf3e79696e0186e7a011f4986777975e210a390987",
+    "trimesh": "5.2.2",
+    "method": "subdivide surface occupancy; one-voxel closing; fill holes; marching cubes; largest face component; Taubin smooth",
+    "taubin_iterations": 10,
+    "voxel_resolution": 384,
+    "pitch": 0.002591585430006186,
+    "removed_component_faces": 32642,
+    "vertices": 1255016,
+    "faces": 2529636,
+    "watertight": true,
+    "winding_consistent": true,
+    "components": 1,
+    "obj_assumed_height_cm": 30,
+    "obj_axes": "Y up, +Z front (source GLB coordinates)",
+    "proxy_sha256": "c6fdbf8508611688c5af43d9916269317aba17343e7be2d681d9e28529eaaa7d",
+    "limitations": [
+      "neutral vertex color; no source UV/albedo",
+      "voxel reconstruction alters small features",
+      "hair, brows and eye artifacts are not anatomical repairs",
+      "OBJ scale is assumed, not a measured human scan",
+      "dense proxy retained because 500K simplification broke topology"
+    ]
+  },
+  "validation": {
+    "source_sha256": "867c511548821765459e41bf3e79696e0186e7a011f4986777975e210a390987",
+    "proxy_sha256": "c6fdbf8508611688c5af43d9916269317aba17343e7be2d681d9e28529eaaa7d",
+    "blender_geometry": {
+      "object": "geometry_0.001",
+      "vertices_welded": 1255016,
+      "faces": 2529636,
+      "boundary_edges": 0,
+      "nonmanifold_edges": 0,
+      "degenerate_faces": 0
+    },
+    "facial_roi": {
+      "source_front_mask_pixels": [
+        [
+          260,
+          175
+        ],
+        [
+          380,
+          175
+        ],
+        [
+          418,
+          245
+        ],
+        [
+          420,
+          350
+        ],
+        [
+          391,
+          415
+        ],
+        [
+          350,
+          450
+        ],
+        [
+          290,
+          450
+        ],
+        [
+          249,
+          415
+        ],
+        [
+          220,
+          350
+        ],
+        [
+          222,
+          245
+        ]
+      ],
+      "scope": "central facial skin; not ears or hair",
+      "x": "center +/- .22 source height",
+      "y": "in front of source bbox center",
+      "z": "center + [-.24,.28] source height",
+      "sampling": "up to 20000 deterministic vertex samples, filtered by front-ray visibility within 1e-4 height"
+    },
+    "source_to_proxy": {
+      "samples": 11055,
+      "p95": 0.0029116845689713955,
+      "p99": 0.003582882462069392,
+      "max": 0.010536854155361652,
+      "outlier_pixels": [
+        [
+          230.7,
+          271.5,
+          0.010537
+        ]
+      ]
+    },
+    "proxy_to_source": {
+      "samples": 8940,
+      "p95": 0.0023746394319459794,
+      "p99": 0.0026818213681690396,
+      "max": 0.004343773704022169,
+      "outlier_pixels": []
+    },
+    "passed": true
+  }
+}
