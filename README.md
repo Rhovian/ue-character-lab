@@ -158,3 +158,27 @@ With `runs/body-blockout/AME-body.blend` available, run the head build and the h
 
 Open `runs/head-model/AME-head.blend` for the joined mesh and the two separate eye globes. In the same directory,
 `fit-sheet.png` shows the native overlays, the eye-midline comparison and the scored head masks.
+
+Audit the saved file and render the shaded review of the facial form:
+
+```sh
+/Applications/Blender.app/Contents/MacOS/Blender --background --python-exit-code 1 --python scripts/head_audit.py
+/Applications/Blender.app/Contents/MacOS/Blender --background --python-exit-code 1 --python scripts/head_review.py
+/Users/tp/code/trellis2mlx/.venv/bin/python scripts/head_sheet.py
+```
+
+`head_audit.py` reopens `AME-head.blend` and asserts one connected all-quad mesh with no non-manifold edges,
+no degenerate faces, no self-intersections, mirror error under 1e-3 cm, every accepted body face below the
+153 cm neck ring preserved, and both eye guides clear of their sockets. It writes `audit.json`, which also
+records lower-face half-widths and the most anterior midsagittal depth at sampled heights, for before/after
+comparison of the form itself.
+
+`head_review.py` renders front, three-quarter and profile in soft studio lighting, as neutral clay and as a
+simple skin tone, through one shared world box (24 cm wide, 152-178.4 cm). `head_sheet.py` cuts that same box
+out of each registered plate - frontal plates on their annotated anatomical midline, profiles on native
+registration - so `review/shaded-review-sheet.png` compares like with like against `bald-head.png`,
+`head-front-1.png`, `head-front-2.png`, the body side plate and `head-side.png`. These are framing-matched
+comparisons of an orthographic render against perspective portraits, not a camera solve.
+
+Appending `-- --into baseline` renders the same rig into `review/baseline/`; with that present `head_sheet.py`
+also writes `review/before-after-sheet.png`. Use it to compare a sculpt change against an earlier builder.
