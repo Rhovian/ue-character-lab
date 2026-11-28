@@ -12,3 +12,6 @@ Binaries/
 Build/
 *.xcworkspace
 *.xcodeproj
+
+# Reference images stay local (operator: do not commit them); hashes are in references/manifest.json
+references/*.png

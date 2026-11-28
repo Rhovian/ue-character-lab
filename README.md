@@ -76,3 +76,59 @@ Additional offline checks:
 /Users/tp/code/trellis2mlx/.venv/bin/python scripts/check_unreal_setup.py
 bash -n scripts/editor.sh
 ```
+
+## AME Blender references (fresh modelling track)
+
+Build the neutral reference scene with Blender **5.3** (CPU only; no inference or Unreal):
+
+```sh
+/Applications/Blender.app/Contents/MacOS/Blender --background --python-exit-code 1 --python scripts/blender_reference.py
+# Optional override: append -- --height-cm 176.784 --output runs/blender-reference
+```
+
+The operator confirmed **176.784 cm is anatomical scalp-to-sole height, without hair**.
+`references/` holds immutable copies of `~/Desktop/AME-concept/blender-a-pose/`:
+`front.png`, `side.png`, `rear.png`, `bald-head.png`, `head-front-1.png`, `head-front-2.png`,
+`head-side.png`. The manifest records SHA256, source folder, manual facial landmarks and uncertainty.
+Body-image hashes match the previous a-pose originals. No hair is used for head-detail registration.
+
+Ignored `runs/blender-reference/` contains `AME-reference.blend`, packed/prepared PNGs,
+front/side/rear ortho renders, `landmark-sheet.png`, `head-comparison-sheet.png` and `landmarks.json`.
+Body-sheet orange lines mark estimated scalp tops; blue lines mark hair tops, eyes (where visible),
+chin, shoulder, crotch, knee and sole heights. The head sheet has four rows (bald, front-1, front-2,
+side); columns are body crop | fitted detail | 50/50 overlay. Blue crosses are body facial landmarks;
+orange crosses are detail landmarks. The JSON reports projected horizontal/vertical and Euclidean
+errors in cm. Eye midpoint and chin **height** agree by construction; chin horizontal, nose and ear
+errors remain independent diagnostics. These are 2D comparisons, not recovered facial depth.
+
+Image planes are native image empties at 55% opacity, locked and visible only from their own
+orthographic axis/side; use Numpad 1 / 3 / Ctrl-Numpad 1. Units are metres, with a scalp-height marker.
+The `Head details - toggle one variant` collection has four subcollections, initially hidden via
+view-layer visibility. Enable one subcollection at a time in the Outliner (or its layer collection's
+`hide_viewport` property from Python). Detail plates sit 2–8 mm toward their viewer to avoid coincident
+surfaces. No mesh or rig is assumed. Hidden check cameras remain; temporary render meshes/labels
+are removed before saving. Reference-image empties themselves do not appear in beauty renders.
+
+Scale uses detected central soles and an estimated **scalp**, not the image frame or hair silhouette.
+The bald plate's y=122 scalp, y=499 eye and y=862 chin give a scalp/chin-to-eye/chin ratio of 740/363.
+Transfer that ratio to front/side body facial spans; rear scalp uses the front estimate adjusted for
+shoulder-row offset because its bun obscures the skull. Estimated scalp rows are 47.876 / 37.799 /
+47.876, with judgement-based uncertainty ±8 / ±12 / ±15 body pixels (roughly ±1.1 / ±1.6 / ±2.1 cm).
+This includes annotation, perspective and transfer uncertainty; it is not a statistical interval.
+Hair tops remain visible above the target, approximately 5.03 / 4.58 / 6.00 cm respectively.
+Head details use uniform scale and eye translation to fit eye/chin heights, with no facial warping or
+rotation. The three-quarter-looking side head disagrees with the body profile; inspect the error table.
+
+The images remain perspective references: side arms hang down, front/rear are A-pose; body hair is
+long while head-detail hair is shoulder-length, and rear body hair has a bun/ponytail. These differences
+are preserved. Rear chin is an inferred head/neck boundary (±20 px), side crotch is inferred (±25 px).
+Small spreads do not establish anatomical accuracy. Corner alpha masks remove caption/watermarks
+without cropping feet. Horizontal body-image centres share the origin. The side is mirrored to face
+**screen-right (+image X)** in Blender's standard right view (+world X camera, YZ plane); that direction
+is world +Y. Front/back use XZ planes.
+
+Focused CPU-only check:
+
+```sh
+/Users/tp/code/trellis2mlx/.venv/bin/python -m unittest tests.test_blender_reference -v
+```

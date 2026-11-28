@@ -1,0 +1,223 @@
+{
+  "source": "~/Desktop/AME-concept/blender-a-pose/",
+  "landmark_convention": "Top-left source pixels; eye=visible pupil midpoint (one pupil in profile), nose=projected tip, chin=bottom of chin, ear=visible tragus estimate. Manual estimates except detected body hair top/soles.",
+  "views": {
+    "front": {
+      "file": "front.png",
+      "sha256": "d1691baf2c7adcfb021a312bc53545c9ed931385664a2984c1f5acf87698ff37",
+      "landmarks_y": {
+        "chin": 213,
+        "shoulders": 275,
+        "crotch": 684,
+        "knees": 956
+      },
+      "uncertainty_px": {
+        "chin": 4,
+        "shoulders": 10,
+        "crotch": 5,
+        "knees": 12
+      },
+      "notes": "Loose hair; A-pose.",
+      "scalp_uncertainty_px": 8,
+      "facial_xy": {
+        "eye": [
+          440,
+          132
+        ],
+        "nose": [
+          439,
+          165
+        ],
+        "chin": [
+          440,
+          213
+        ],
+        "ear": [
+          499,
+          145
+        ]
+      }
+    },
+    "side": {
+      "file": "side.png",
+      "sha256": "4b844778ddc288ad05c60973878c1a4dea2e4ee25222438d6d0c74c74978be5f",
+      "landmarks_y": {
+        "chin": 207,
+        "shoulders": 270,
+        "crotch": 681,
+        "knees": 956
+      },
+      "uncertainty_px": {
+        "chin": 4,
+        "shoulders": 10,
+        "crotch": 25,
+        "knees": 12
+      },
+      "notes": "Arms down; loose hair. Crotch inferred behind hand/thigh. Mirrored to face screen-right (+image X; +world Y).",
+      "scalp_uncertainty_px": 12,
+      "facial_xy": {
+        "eye": [
+          355,
+          124
+        ],
+        "nose": [
+          337,
+          163
+        ],
+        "chin": [
+          366,
+          207
+        ],
+        "ear": [
+          417,
+          146
+        ]
+      }
+    },
+    "rear": {
+      "file": "rear.png",
+      "sha256": "65e01cbdff3017d1af31b6c0c792f0a98fbe929dbfbb4b51828f05fe4140d825",
+      "landmarks_y": {
+        "chin": 205,
+        "shoulders": 275,
+        "crotch": 680,
+        "knees": 953
+      },
+      "uncertainty_px": {
+        "chin": 20,
+        "shoulders": 10,
+        "crotch": 5,
+        "knees": 12
+      },
+      "notes": "Bun/ponytail; A-pose. Chin is an inferred head/neck boundary, not visible anatomy.",
+      "scalp_uncertainty_px": 15
+    }
+  },
+  "scalp_method": "Transfer bald (chin_y-scalp_y)/(chin_y-eye_y) to front and side eye/chin spans. Rear uses front scalp row adjusted by shoulder-row difference. Uncertainty includes hair occlusion, perspective and landmark transfer; not a statistical confidence interval.",
+  "head_details": {
+    "bald-head": {
+      "file": "bald-head.png",
+      "sha256": "a0234b0ae17ad8a7704a2452d227e48d78baef934bd6c255bfa2ffa74d5eea67",
+      "view": "front",
+      "facial_xy": {
+        "eye": [
+          452,
+          499
+        ],
+        "nose": [
+          454,
+          646
+        ],
+        "chin": [
+          453,
+          862
+        ],
+        "ear": [
+          696,
+          552
+        ],
+        "scalp": [
+          452,
+          122
+        ]
+      },
+      "uncertainty_px": {
+        "eye": 4,
+        "nose": 6,
+        "chin": 6,
+        "ear": 10
+      },
+      "notes": "Bald scalp outline annotated at y=122 \u00b110px; no hair alignment."
+    },
+    "head-front-1": {
+      "file": "head-front-1.png",
+      "sha256": "a8f87b91429684a68eac32d3c486a9708849aa422f7451af9ab39ec803fdfa8c",
+      "view": "front",
+      "facial_xy": {
+        "eye": [
+          461,
+          494
+        ],
+        "nose": [
+          455,
+          640
+        ],
+        "chin": [
+          456,
+          851
+        ],
+        "ear": [
+          688,
+          552
+        ]
+      },
+      "uncertainty_px": {
+        "eye": 4,
+        "nose": 6,
+        "chin": 6,
+        "ear": 10
+      },
+      "notes": "Manual facial annotations; shoulder-length hair is not an alignment constraint."
+    },
+    "head-front-2": {
+      "file": "head-front-2.png",
+      "sha256": "7912e3e7a0ead535058938f3adcb4e73c8a736be2bfd61640c3694c324c82ebb",
+      "view": "front",
+      "facial_xy": {
+        "eye": [
+          480,
+          522
+        ],
+        "nose": [
+          475,
+          665
+        ],
+        "chin": [
+          478,
+          878
+        ],
+        "ear": [
+          709,
+          582
+        ]
+      },
+      "uncertainty_px": {
+        "eye": 4,
+        "nose": 6,
+        "chin": 6,
+        "ear": 10
+      },
+      "notes": "Manual facial annotations; shoulder-length hair is not an alignment constraint."
+    },
+    "head-side": {
+      "file": "head-side.png",
+      "sha256": "5cc37da27cc6cc40e799921ec91f8fde7ce5e507b10bc380a76525fbb9c08bba",
+      "view": "side",
+      "facial_xy": {
+        "eye": [
+          267,
+          477
+        ],
+        "nose": [
+          126,
+          603
+        ],
+        "chin": [
+          226,
+          826
+        ],
+        "ear": [
+          547,
+          556
+        ]
+      },
+      "uncertainty_px": {
+        "eye": 4,
+        "nose": 6,
+        "chin": 6,
+        "ear": 10
+      },
+      "notes": "Manual facial annotations; shoulder-length hair is not an alignment constraint."
+    }
+  }
+}
