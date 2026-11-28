@@ -1,0 +1,55 @@
+{
+  "FileVersion": 3,
+  "EngineAssociation": "5.8",
+  "Description": "AME head-only MetaHuman fitting experiments",
+  "Plugins": [
+    {
+      "Name": "MetaHumanCharacter",
+      "Enabled": true
+    },
+    {
+      "Name": "MetaHuman",
+      "Enabled": true
+    },
+    {
+      "Name": "PythonScriptPlugin",
+      "Enabled": true
+    },
+    {
+      "Name": "EditorScriptingUtilities",
+      "Enabled": true
+    },
+    {
+      "Name": "ModelContextProtocol",
+      "Enabled": true
+    },
+    {
+      "Name": "EditorToolset",
+      "Enabled": true
+    },
+    {
+      "Name": "ConfigSettingsToolset",
+      "Enabled": true
+    },
+    {
+      "Name": "PluginToolset",
+      "Enabled": true
+    },
+    {
+      "Name": "SlateInspectorToolset",
+      "Enabled": true
+    },
+    {
+      "Name": "MetaHumanGenerator",
+      "Enabled": true
+    },
+    {
+      "Name": "AllToolsets",
+      "Enabled": false
+    },
+    {
+      "Name": "MCPClientToolset",
+      "Enabled": false
+    }
+  ]
+}

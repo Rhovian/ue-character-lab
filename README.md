@@ -1,6 +1,6 @@
 # AME character experiments
 
-Offline TRELLIS input/style and head-seed comparison on M2 Max / 96 GiB, followed by a head-only 768 experiment. UE5/MetaHuman transfer is a later phase. No inference has been run during pipeline setup.
+Offline TRELLIS input/style and head-seed comparison on M2 Max / 96 GiB, followed by a head-only 768 experiment. The content-only CharacterLab.uproject prepares the UE5.8 fitting test; only the Niles lead drives its editor. No inference has been run during pipeline setup.
 
 Use the sibling environment (Python 3.11):
 
@@ -39,9 +39,9 @@ ruff check .
 
 ## Reused conventions and later UE work
 
-`ruff.toml` uses ue-forest's 120-column convention; `.gitignore` carries its Python/macOS/Niles exclusions. Input PNGs total about 4.5 MiB and are ordinary Git binary blobs here; forest's broad LFS rules and staged hook would require LFS pointers above 1 MiB. We intentionally avoid importing that asset policy into this small experiment repository. No remote LFS or hooks are configured. When UE assets arrive, adopt `.uasset`/`.umap` LFS and the local LFS backup policy before importing them.
+`ruff.toml` uses ue-forest's 120-column convention; `.gitignore` carries its Python/macOS/Niles exclusions. Input PNGs total about 4.5 MiB and are ordinary Git binary blobs here; forest's broad LFS rules and staged hook would require LFS pointers above 1 MiB. We intentionally avoid importing that asset policy into this small experiment repository. No remote LFS or hooks are configured. `.uasset`/`.umap` now use LFS attributes. The lead configures local LFS storage before importing them; no git config has been set by setup.
 
-ue-forest's lead-only editor ownership, `scripts/editor.sh` lifecycle, `scripts/editor-py` queue, `scripts/editor-mcp` diagnostics, fixed-view review captures, asset budgets and staged-content checks can carry into the UE phase. They assume a project/editor and are not installed here. No sibling files or editor/MCP state are modified by this pipeline.
+ue-forest's lead-only editor ownership, `scripts/editor.sh` lifecycle, `scripts/editor-py` queue, `scripts/editor-mcp` diagnostics, fixed-view review captures, asset budgets and staged-content checks can carry into the UE phase. The applicable lifecycle, queue and MCP tools are now ported here; forest map loading and C++ builds are excluded. No sibling files or editor/MCP state are modified by this pipeline.
 
 ## Blender mesh review
 
@@ -65,3 +65,14 @@ A separate topology-cleaned proxy of the selected 768 head can be prepared and c
 These scripts are pinned to the reviewed run06 source hash and its explicit central-face mask. Preparation uses unsigned surface occupancy, one-voxel closing, hole filling, largest-component selection and a small Taubin smoothing pass. It preserves the source GLB. The proxy has neutral color, not the original UV/albedo. The validation combines Blender topology checks with sampled, front-visible central-face surface distances; hair/ears are outside the likeness gate. It also renders the candidate for visual review. Passing these checks does not prove MetaHuman fitting or identity accuracy.
 
 Artifacts are under ignored `runs/fitting-proxy/`: proxy GLB, an OBJ at a provisional 30cm reference-head height, a textured source OBJ/MTL/PNG in `reference/`, and provenance/validation JSON. Coordinates remain source Y-up/+Z-front. The dense proxy is intentional: a 500K decimation failed topology checks. Rejected candidates have explicitly named directories under `runs/`. Read [the fitting assessment](reports/metahuman-fitting.md) before choosing an input. UE editor operations remain with the Niles lead.
+
+## Unreal fitting setup
+
+Read [docs/unreal-fitting.md](docs/unreal-fitting.md) for the lead-only command sequence, verified5.8 API evidence, and numbered GUI fallback checklist. Setup is offline-validated; the editor, imports, solve and captures have not been run.
+
+Additional offline checks:
+
+```sh
+/Users/tp/code/trellis2mlx/.venv/bin/python scripts/check_unreal_setup.py
+bash -n scripts/editor.sh
+```

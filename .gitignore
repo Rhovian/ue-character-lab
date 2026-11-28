@@ -3,3 +3,12 @@ __pycache__/
 .ruff_cache/
 .niles/
 .DS_Store
+
+# Unreal generated
+Saved/
+Intermediate/
+DerivedDataCache/
+Binaries/
+Build/
+*.xcworkspace
+*.xcodeproj

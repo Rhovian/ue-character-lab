@@ -1,2 +1,6 @@
 * text=auto
 *.png binary
+
+# Unreal assets: no text merging; lead configures LFS storage.
+*.uasset filter=lfs diff=lfs merge=lfs -text
+*.umap filter=lfs diff=lfs merge=lfs -text

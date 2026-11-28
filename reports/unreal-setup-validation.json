@@ -1,0 +1,32 @@
+{
+  "status": "offline_passed",
+  "engine": {
+    "MajorVersion": 5,
+    "MinorVersion": 8,
+    "PatchVersion": 4,
+    "Changelist": 58902052,
+    "CompatibleChangelist": 55116800,
+    "IsLicenseeVersion": 0,
+    "IsPromotedBuild": 1,
+    "BranchName": "++UE5+Release-5.8"
+  },
+  "plugins": [
+    "MetaHumanCharacter",
+    "MetaHuman",
+    "PythonScriptPlugin",
+    "EditorScriptingUtilities",
+    "ModelContextProtocol",
+    "EditorToolset",
+    "ConfigSettingsToolset",
+    "PluginToolset",
+    "SlateInspectorToolset",
+    "MetaHumanGenerator"
+  ],
+  "header_hashes": {
+    "Plugins/MetaHuman/MetaHumanCharacter/Source/MetaHumanCharacterEditor/Public/MetaHumanCharacterEditorSubsystem.h": "9ecc515c1f829f9f6842c331bf302d8e6dc9e329c80e6c8210714ba59c4672c2",
+    "Plugins/MetaHuman/MetaHumanCoreTechLib/Source/MetaHumanCoreTechLib/Public/MetaHumanConformTargetParams.h": "156d14bce82b723e8ce61838df7f9b803b1a5f028ce9e23970647d1599639a66",
+    "Plugins/MetaHuman/MetaHumanCharacter/Source/MetaHumanCharacterEditor/Private/Tools/MetaHumanCharacterEditorMeshImportTool.cpp": "e2d70a094a6bfa0eab4bbb03c8a00b12e78418b026048159e406521d2cc87d98",
+    "Plugins/MetaHuman/MetaHumanCharacter/Content/Python/examples/example_conform_from_custom_mesh.py": "427ab6bdc55f44898448d19f9ba9cf40fd7e6fda6ccb06d689422ae5342e0dd7"
+  },
+  "runtime": "not tested; no editor or MCP connection made"
+}
