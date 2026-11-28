@@ -132,3 +132,29 @@ Focused CPU-only check:
 ```sh
 /Users/tp/code/trellis2mlx/.venv/bin/python -m unittest tests.test_blender_reference -v
 ```
+
+## AME body blockout
+
+With the Blender reference scene built, run the cage builder and the CPU fit comparison in order.
+
+```sh
+/Applications/Blender.app/Contents/MacOS/Blender --background --python-exit-code 1 --python scripts/blender_body.py
+/Users/tp/code/trellis2mlx/.venv/bin/python scripts/body_fit.py
+```
+
+Open `runs/body-blockout/AME-body.blend` for the connected, mirrored-and-applied quad mesh.
+Its appended reference scene uses the original unmirrored body-side profile so AME faces −Y.
+`fit-sheet.png` in the same directory shows all three overlays and the scored masks. `fit.json` records IoU and
+signed model-minus-reference widths on visible pixels in 2 cm bands. Side scores exclude both sets of arms.
+
+## AME quad head
+
+With `runs/body-blockout/AME-body.blend` available, run the head build and the head-fit report in order.
+
+```sh
+/Applications/Blender.app/Contents/MacOS/Blender --background --python-exit-code 1 --python scripts/blender_head.py
+/Users/tp/code/trellis2mlx/.venv/bin/python scripts/head_fit.py
+```
+
+Open `runs/head-model/AME-head.blend` for the joined mesh and the two separate eye globes. In the same directory,
+`fit-sheet.png` shows the native overlays, the eye-midline comparison and the scored head masks.
