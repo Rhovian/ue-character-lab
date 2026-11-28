@@ -1,5 +1,6 @@
 # editor-py: fresh-siblings
 """Lead: option1, fit the complete cleaned head (hair retained) with UE5.8 APIs."""
+import argparse
 import json
 import traceback
 
@@ -8,7 +9,23 @@ from capture_quality import validate_frame
 from common import CONFIG, PACKAGE, SAVED, asset, editing, one_output, write
 
 
+def close_mouth(curves):
+    """Move both inner-lip curves onto their pointwise midline (same counts and corner order)."""
+    for side in 'lr':
+        upper, lower = curves[f'crv_lip_upper_inner_{side}'], curves[f'crv_lip_lower_inner_{side}']
+        top, bottom = upper.tracking_points, lower.tracking_points
+        if len(top) != len(bottom):
+            raise RuntimeError(f'Inner lip curves differ in length on side {side}')
+        mid = [unreal.Vector2D((a.x + b.x) / 2, (a.y + b.y) / 2) for a, b in zip(top, bottom, strict=True)]
+        upper.tracking_points, lower.tracking_points = mid, list(mid)
+        curves[f'crv_lip_upper_inner_{side}'], curves[f'crv_lip_lower_inner_{side}'] = upper, lower
+
+
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--close-mouth', action='store_true', help='solve with the inner lips meeting')
+    parser.add_argument('--name', default='MHC_AME_Head_Option1')
+    args = parser.parse_args()
     captures = json.loads((SAVED / 'sources.json').read_text())
     if captures['status'] != 'passed' or captures['config'] != CONFIG:
         raise RuntimeError('Run capture_fit.py --sources-only for these exact imported inputs first')
@@ -20,12 +37,13 @@ def main():
     validate_frame(pixels, image_size.x, image_size.y)
     mesh = asset('proxy')  # option1: no cropping, masking, hair deletion or body mesh
     tools = unreal.AssetToolsHelpers.get_asset_tools()
-    _, name = tools.create_unique_asset_name(PACKAGE + '/MHC_AME_Head_Option1', '')
+    _, name = tools.create_unique_asset_name(f'{PACKAGE}/{args.name}', '')
     character = tools.create_asset(name, PACKAGE, unreal.MetaHumanCharacter,
                                    unreal.new_object(type=unreal.MetaHumanCharacterFactoryNew))
     if not character:
         raise RuntimeError('Character creation failed; inspect Core Data and editor log')
-    report = {'status': 'running', 'character': character.get_path_name(), 'config': CONFIG, 'camera': view}
+    report = {'status': 'running', 'character': character.get_path_name(), 'config': CONFIG, 'camera': view,
+              'close_mouth': args.close_mouth}
     write('fit.json', report)
     try:
         with editing(character) as api:
@@ -33,6 +51,8 @@ def main():
             curves = one_output(api.track_face_landmarks_from_image(pixels, image_size.x, image_size.y))
             if not curves or not hasattr(curves, 'items'):
                 raise RuntimeError('No facial curves detected. Use GUI Trace Facial Features/manual curve editing')
+            if args.close_mouth:
+                close_mouth(curves)
             vertices, indices = api.get_mesh_data_for_conforming(mesh)
             if not vertices or not indices:
                 raise RuntimeError('Cleaned head has no conformable MeshDescription')
