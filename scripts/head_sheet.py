@@ -7,7 +7,7 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from reporting import sheet
+from contact_sheet import sheet
 
 OUT = ROOT / 'runs/head-model/review'
 ROWS = [('front', 'bald-head', 'head-front-2', 'Front'),

@@ -1,0 +1,51 @@
+{
+  "title": "Free Pack - Female Base Mesh",
+  "author": "PolyOne Studio",
+  "author_profile": "https://sketchfab.com/polyone",
+  "source_url": "https://sketchfab.com/3d-models/free-pack-female-base-mesh-9f531dd8102c4fb195e4310f21557c1a",
+  "published": "2023-11-26",
+  "license": "CC-BY-4.0",
+  "license_label_on_page": "CC Attribution",
+  "license_url": "http://creativecommons.org/licenses/by/4.0/",
+  "license_note": "The Sketchfab listing shows the label 'CC Attribution' / 'Creative Commons Attribution' and links to the 4.0 deed; the page does not spell out the version in text. The sibling Fab listing's licence has not been confirmed and may differ.",
+  "attribution_required": true,
+  "attribution_string": "\"Free Pack - Female Base Mesh\" by PolyOne Studio (https://sketchfab.com/polyone), licensed CC BY 4.0. Modified: scaled, re-posed and warped to fit reference photography.",
+  "modified": true,
+  "files": [
+    {
+      "path": "~/Desktop/AME-concept/base-mesh/girl_base_blender.blend",
+      "sha256": "0143db0852358995bcd832f6703c124cde90bcbaf444e9edce9bb9645a2a626c",
+      "bytes": 1740872
+    },
+    {
+      "path": "~/Desktop/AME-concept/base-mesh/girl_base.fbx",
+      "sha256": "2785f7546e1dfee75d7619e8109b2c8e5bd8015b16bddc4429823f3c2744a54b",
+      "bytes": 326880,
+      "note": "Not used by scripts/base_fit.py, which reads the .blend only."
+    }
+  ],
+  "tracked_in_repo": false,
+  "tracked_note": "Operator instruction: do not commit or copy the base mesh into the repository. It stays at the path above and is pinned here by hash; scripts/base_fit.py refuses to run if the hash does not match.",
+  "contents": {
+    "objects": ["Body", "Eye_L", "Eye_R"],
+    "parent_empty": "Girl_Base",
+    "parent_scale": 0.01,
+    "Body": {"vertices": 5249, "faces": 5388, "quads": 5106, "tris": 282, "uv_layers": ["map1"]},
+    "Eye_L": {"vertices": 663},
+    "Eye_R": {"vertices": 663},
+    "rig": null,
+    "shape_keys": null,
+    "source_pose": "T-pose",
+    "height_cm_as_supplied": 199.224,
+    "closed_manifold": true,
+    "non_manifold_edges": 0,
+    "boundary_edges": 0
+  },
+  "measured_caveats": {
+    "symmetry": "The listing advertises a symmetrical mesh. The supplied .blend is not: measured mirror residual on Body is 0.24 mm mean, 2.88 mm at the 99th percentile and 5.16 mm maximum, and only 4 vertices sit within 1e-5 of x=0. The fit does not symmetrise it. Every fitted deformation is exactly mirror symmetric (unit-tested to machine precision), so no new asymmetry is introduced, but the source's existing residual is scaled wherever the warp scales: on the fitted mesh it measures 0.27 mm mean, 3.57 mm p99 and 5.85 mm maximum. Symmetrising the source first is a decision for the operator; it would move vertices but not topology.",
+    "eyelids": "The eyelids are modelled closed and sealed, with no socket boundary loop. The eyeballs are fully occluded, so eye aperture cannot be represented on this base without cutting the lids open, which would change topology.",
+    "ears": "The ear is sculpted but shallow; it does not separate from the skull by any lateral-extent or protrusion threshold tested. See UNSCORED in scripts/base_fit.py."
+  },
+  "used_by": ["scripts/base_fit.py", "scripts/base_warp.py"],
+  "outputs": "runs/base-fit/ (git-ignored)"
+}

@@ -10,7 +10,7 @@ from scipy import ndimage
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
-from reporting import sheet
+from contact_sheet import sheet
 from scripts.body_fit import iou, masks, polygons
 
 OUT = ROOT / 'runs/head-model'
@@ -46,8 +46,11 @@ NECK = {'front':[(414,202),(428,211),(440,214),(456,208),(470,197),(471,242),(41
 
 
 def projection(point, shape, plate, side=False):
-    scale, centre, height = plate
-    return np.array((shape[1]/2+(point[int(side)]-centre)/scale, shape[0]/2-(point[2]-height)/scale))
+    # A fourth plate element carries the sign of the camera's image-right axis, for a scene whose
+    # frontal cameras face the other way; plates recorded without it keep the original +axis sense.
+    scale, centre, height = plate[:3]
+    sign = plate[3] if len(plate) > 3 else 1
+    return np.array((shape[1]/2+sign*(point[int(side)]-centre)/scale, shape[0]/2-(point[2]-height)/scale))
 
 
 def midline_shift(shape, plate, eye_midpoint):
@@ -75,8 +78,8 @@ def reference_mask(pixels, view):
     return skin,~unknown & visible
 
 
-def review():
-    geo = json.loads((OUT/'geometry.json').read_text())
+def review(out=OUT):
+    geo = json.loads((out/'geometry.json').read_text())
     manifest = json.loads((ROOT/'references/manifest.json').read_text())
     results, panels = {}, []
     for view,points in LANDMARKS.items():
@@ -85,7 +88,7 @@ def review():
         points = {**points, **{k:anchors[k] for k in ('nose','chin','scalp') if k in anchors}}
         plate = geo['plates'][view]
         src = Image.open(ROOT/f'references/{view}.png').convert('RGB')
-        clay = Image.open(OUT/f'{view}-clay.png').convert('RGBA')
+        clay = Image.open(out/f'{view}-clay.png').convert('RGBA')
         ref,valid = reference_mask(np.asarray(src),view)
         model = np.asarray(clay)[:,:,3] >= 128
         mask = clay.getchannel('A')
@@ -109,8 +112,8 @@ def review():
         results[view] = {'iou':iou(model,ref,valid),'model_fraction_scored':float(valid[model].mean()),'errors':errors}
         crop = (95,81,820,905) if detail else ((300,20,545,231) if view=='side' else (339,30,543,237))
         overlay,diagnostic = overlay.crop(crop),Image.fromarray(diff).crop(crop)
-        overlay.save(OUT/f'{view}-overlay.png')
-        diagnostic.save(OUT/f'{view}-comparison.png')
+        overlay.save(out/f'{view}-overlay.png')
+        diagnostic.save(out/f'{view}-comparison.png')
         shape_overlay = src
         shape_label = 'Body-side source'
         if view != 'side':
@@ -122,16 +125,18 @@ def review():
             results[view]['midline_iou'] = iou(np.asarray(shifted_mask)>=128,ref,valid)
             for error in errors.values():
                 error['midline_distance_cm'] = float(np.hypot(error['dx_cm']+shift*plate[0],error['dz_cm']))
-            shape_overlay.crop(crop).save(OUT/f'{view}-midline-overlay.png')
+            shape_overlay.crop(crop).save(out/f'{view}-midline-overlay.png')
             shape_label = 'Midline-aligned overlay'
         tile = Image.new('RGB',clay.size,(215,218,220))
         tile.paste(clay,mask=mask)
         panels.append([(view+' | original registration',overlay),(shape_label,shape_overlay.crop(crop)),
                        ('Head clay',tile.crop(crop)),('Scored silhouette | original',diagnostic)])
         print(view, 'IoU', round(results[view]['iou'],4), {k:round(v['distance_cm'],2) for k,v in errors.items()})
-    sheet(panels,OUT/'fit-sheet.png',width=360,height=400)
-    (OUT/'fit.json').write_text(json.dumps(results,indent=2)+'\n')
+    sheet(panels,out/'fit-sheet.png',width=360,height=400)
+    (out/'fit.json').write_text(json.dumps(results,indent=2)+'\n')
 
 
 if __name__ == '__main__':
-    review()
+    # --dir scores a different build's renders; the default keeps the quad head model's output.
+    arguments = sys.argv[1:]
+    review(Path(arguments[arguments.index('--dir') + 1]).resolve() if '--dir' in arguments else OUT)

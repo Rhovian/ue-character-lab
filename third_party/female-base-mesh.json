@@ -1,0 +1,44 @@
+{
+  "title": "Female base mesh",
+  "author": "AK_Krause",
+  "url": "https://sketchfab.com/3d-models/female-base-mesh-efc509ab1ae74ec783fd62a7acfc3e03",
+  "licence": "CC Attribution (CC BY 4.0)",
+  "attribution": "\"Female base mesh\" by AK_Krause, licensed CC BY 4.0, via Sketchfab. Scaled and rigged for AME; original not redistributed here.",
+  "file": {
+    "name": "base mesh female.fbx",
+    "bytes": 474028,
+    "sha256": "65eb431de5b0c5722a6f0412c655e9427b64505f8be8de12273678953b1b2597"
+  },
+  "kept_outside_the_repo": "/Users/tp/Desktop/AME-concept/female-base-mesh/base mesh female.fbx",
+  "contents": {
+    "meshes": {
+      "fem body": 6558,
+      "eye fem": 260,
+      "fem brow and lashes": 1100
+    },
+    "total_vertices": 7918,
+    "faces_body": 6552,
+    "uv_layers": 1,
+    "armature": null,
+    "shape_keys": null,
+    "materials": [
+      "Material",
+      "Material.001",
+      "Material.002"
+    ]
+  },
+  "as_delivered": {
+    "pose": "A-pose, upper arms about 26 degrees below horizontal",
+    "units": "height 3.2808 source units; scaled uniformly by 0.538836 to 176.784 cm",
+    "origin": "at the hips and 0.92 cm off the midline; the build sets the soles on z=0 and centres her on x=0",
+    "facing": "+Y with her left on -X, turned 180 degrees about Z into UE convention",
+    "shading": "12,961 of 13,111 edges arrive marked sharp; the build clears them and smooths the surface",
+    "feet": "flat, soles on one plane",
+    "caveats": [
+      "one combined eye mesh rather than a left and a right",
+      "brows and lashes are a separate mesh with two materials",
+      "no skeleton, no shape keys, no blend shapes",
+      "head and face not assessed in this pass, per the operator"
+    ]
+  }
+}

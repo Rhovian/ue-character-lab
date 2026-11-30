@@ -1,5 +1,6 @@
 """Measure rendered alpha against visible anatomy in the registered AME body photographs."""
 import json
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -78,18 +79,18 @@ def masks(rgb, view):
     return figure, ~unknown
 
 
-def review():
-    scales = json.loads((OUT / 'geometry.json').read_text())['cm_per_px']
+def review(out=OUT):
+    scales = json.loads((out / 'geometry.json').read_text())['cm_per_px']
     landmarks = json.loads((ROOT / 'runs/blender-reference/landmarks.json').read_text())
     results, panels = {}, []
     for view in ('front', 'side', 'rear'):
-        directory = OUT if view == 'side' else ROOT / 'runs/blender-reference'
+        directory = out if view == 'side' else ROOT / 'runs/blender-reference'
         pixels = np.array(Image.open(directory / f'{view}-prepared.png').convert('RGB'))
         # The prepared RGB plates bake the caption cutouts to black. Extend only the floor in those corners.
         pixels[1310:, :285], pixels[1310:, 760:] = pixels[1310:, 285:286], pixels[1310:, 759:760]
         src = Image.fromarray(pixels)
-        clay = Image.open(OUT / f'{view}-clay.png').convert('RGBA')
-        fit = Image.open(OUT / 'side-no-arms-clay.png') if view == 'side' else clay
+        clay = Image.open(out / f'{view}-clay.png').convert('RGBA')
+        fit = Image.open(out / 'side-no-arms-clay.png') if view == 'side' else clay
         model = np.asarray(fit)[:, :, 3] >= 128
         ref, valid = masks(np.asarray(src), view)
         cm_px = scales[view]
@@ -108,12 +109,12 @@ def review():
         edge = np.asarray(alpha) >= 128
         contour = edge ^ ndimage.binary_erosion(edge, iterations=2)
         overlay.paste('#00767d', mask=Image.fromarray(contour))
-        overlay.save(OUT / f'{view}-overlay.png')
+        overlay.save(out / f'{view}-overlay.png')
         diff = np.full((*ref.shape, 3), 235, np.uint8)
         diff[model & ref], diff[ref & ~model], diff[model & ~ref], diff[~valid] = (
             (68, 92, 99), (208, 86, 43), (28, 154, 177), (194, 183, 207))
         diagnostic = Image.fromarray(diff)
-        diagnostic.save(OUT / f'{view}-comparison.png')
+        diagnostic.save(out / f'{view}-comparison.png')
         panels.append((view, overlay, diagnostic))
         print(view, f'IoU {results[view]["iou"]:.4f}', {k: round(float(v['error_cm']), 2) for k, v in bands.items()})
     sheet = Image.new('RGB', (3 * 420, 2 * 630 + 64), 'white')
@@ -125,9 +126,11 @@ def review():
             sheet.paste(im.resize((420, 630), Image.Resampling.LANCZOS), (420 * i, 32 + 630 * j))
     draw.text((10, 1294), 'Fit masks    Slate = overlap    Orange = reference only    Cyan = mesh only'
               '    Lavender = hair or occluding arm (unscored)', fill='black', font=font)
-    sheet.save(OUT / 'fit-sheet.png')
-    (OUT / 'fit.json').write_text(json.dumps(results, indent=2) + '\n')
+    sheet.save(out / 'fit-sheet.png')
+    (out / 'fit.json').write_text(json.dumps(results, indent=2) + '\n')
 
 
 if __name__ == '__main__':
-    review()
+    # --dir scores a different build's renders; the default keeps the hand-built blockout's output.
+    arguments = sys.argv[1:]
+    review(Path(arguments[arguments.index('--dir') + 1]).resolve() if '--dir' in arguments else OUT)
