@@ -1,6 +1,6 @@
 # Agent rules
 
-This repository has two roles. Read Project AME's ROADMAP §0 for the current phase.
+This repository has two roles. Read Project AME's ROADMAP §0 for the current phase, and `docs/a00-baseline.md` for the baseline, decisions and per-package ownership.
 
 1. **Gameplay prototype (exploration phase).** GASP plus the stand-in engineer (Mechanic Girl), in greybox test levels built from GASP's Level Prototyping kit. Combat, drone, and interaction prototyping happens here, not in ue-forest.
 2. **AME character-art track.** Blender reference, blockout, head, MPFB base and rig work under `scripts/`, with outputs in ignored `runs/`.
