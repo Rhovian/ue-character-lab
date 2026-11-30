@@ -7,7 +7,7 @@ This repository has two roles. Read Project AME's ROADMAP §0 for the current ph
 
 ## Rules
 
-- Use GASP's CharacterMovementComponent path only. Mover is not used; do not build on the Mover sandbox content.
+- Use GASP's CharacterMovementComponent path only. Mover is not used; do not build on the Mover sandbox content. Keep the Mover, ChaosMover, MoverExamples and NetworkPrediction plugins enabled: shared CMC-path GASP assets (`SandboxCharacter_CMC_ABP`, `AC_TraversalLogic`, `AC_SmartObjectAnimation`, the smart-object StateTree tasks, `BP_NotifyState_OverrideMovementMode`) still contain Mover branches and break without them. Removing Mover is a separate editor job: cut those branches first, then delete the Mover-only assets, then disable the plugins.
 - Keep greybox levels simple. They are tools for judging feel, not content.
 - Keep generated artifacts in ignored `runs/`. Keep reference-image hashes in `references/manifest.json` tracked; the images themselves stay local.
 - Python tooling runs in this repo's own environment (`uv sync`, then `uv run python …`). Blender-side scripts run in Blender's Python. Follow README Checks. Use Ruff's 120-column convention.
