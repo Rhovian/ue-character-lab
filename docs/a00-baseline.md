@@ -3,8 +3,8 @@
 **Status:** 2026-11-30. Open questions and remaining work are tracked on the [A00 map](https://github.com/Rhovian/ue-character-lab/issues/1).
 **Phase:** Exploration (Project AME ROADMAP §0). Gameplay is prototyped here in greybox; the island stays in ue-forest.
 
-Facts in §1–3 were observed by inspecting files on disk, without the editor. Anything that needs the editor to
-confirm is marked *unverified*.
+Facts in §1–3 were initially observed on disk. The default visual and §5 verification results incorporate
+the lead's live-editor observations and the operator's locomotion check on 2026-11-30.
 
 ## 1. Environment
 
@@ -16,8 +16,8 @@ confirm is marked *unverified*.
 
 ## 2. ue-character-lab (gameplay prototype)
 
-**Project.** Content-only `CharacterLab.uproject`, no C++ module yet. GASP for 5.8 was migrated whole: 2,346 assets,
-no broken references (`runs/gasp/migrate-plan.json`).
+**Project.** `CharacterLab.uproject` has the minimal runtime C++ module `AME` and game/editor targets for UE 5.8.
+GASP for 5.8 was migrated whole: 2,346 assets, no broken references (`runs/gasp/migrate-plan.json`).
 
 **Locomotion baseline.** `Content/Levels/DefaultLevel.umap` (GASP's greybox sample level) is the project's default
 game and editor startup map. It uses `GM_Sandbox` through its World Settings.
@@ -35,7 +35,7 @@ game and editor startup map. It uses `GM_Sandbox` through its World Settings.
 **Consequence:** Mechanic Girl is not the pawn. Gameplay runs on the hidden UEFN mannequin and its ABP, and the
 stand-in follows it. Combat animations must therefore be retargeted to `SK_UEFN_Mannequin` and played on the
 CMC ABP. The ABP carries Epic's note: "Montage root motion and warping will not affect trajectory generation."
-*Unverified:* which visual override `GM_Sandbox` selects by default.
+**Verified (lead, 2026-11-30):** `GM_Sandbox` defaults to `BP_MechanicGirl` (`DDCvar.VisualOverride 0`).
 
 **Greybox kit.** `/Game/Levels/LevelPrototyping`: `LevelBlock`, `LevelBlock_Traversable`, `LevelButton`,
 `TargetDummy`, `Teleporter_*`, plus materials and meshes.
@@ -94,8 +94,8 @@ from the Fab library and audited before its use is decided.
 - Whether the co-op proof runs early or waits until G2.
 - Ownership of code, content and level zones per package.
 
-A project C++ module (`AME`) is needed in any case for the drone pawn. If GAS is chosen, its attribute sets need it
-too, and ACF may need it if Fab provides no Mac build.
+The project C++ module (`AME`) is ready for the drone pawn. If GAS is chosen, its attribute sets will use it
+too, and ACF may need it if Fab provides no Mac build. No gameplay code or GameplayAbilities dependency is added yet.
 
 ## 5. Build and test
 
@@ -107,10 +107,32 @@ uv run python -m unittest discover -s tests -v
 ruff check .
 ```
 
-Editor (lead only): `scripts/editor.sh open | close | status`. When the `AME` module lands, `editor.sh` gains a
-`build`/`restart` step (UBT `CharacterLabEditor Mac Development -NoHotReload`), matching ue-forest.
+Editor (lead only): `scripts/editor.sh open | close | status | build | restart`. `build` requires the editor
+closed and runs UBT `CharacterLabEditor Mac Development -NoHotReload`; `restart` closes, builds and reopens.
 
-**Reproducing locomotion** (*unverified*, to be confirmed by the lead):
-1. Open `DefaultLevel` and start PIE.
-2. Cycle visual overrides to `BP_MechanicGirl`.
-3. Walk, run, sprint, crouch and traverse a `LevelBlock_Traversable`.
+**Verified reproduction (lead and operator, 2026-11-30):**
+
+1. The lead opened CharacterLab with `scripts/editor.sh open` and checked the startup log and Map Check.
+2. In `DefaultLevel`, the lead set `DDCvar.PawnClass 0` and started PIE, confirming possession of
+   `SandboxCharacter_CMC_C` with `BP_MechanicGirl` attached. The default visual was already Mechanic Girl.
+3. The operator walked, ran, sprinted, crouched and traversed a `LevelBlock_Traversable`: "movement works".
+   The same actions worked on Mover. CMC felt different even with `DDCvar.LocomotionSetupCMC 1`
+   (Mover's setup); the operator chose to stay on CMC. Strafe was not separately reported as checked.
+
+For subsequent runs, `DefaultEngine.ini` now declares `DDCvar.PawnClass` with default `0` (CMC), replacing
+the original `-1` (Mover). No console selection is needed in a fresh session; confirm the possessed pawn
+before testing. The persisted-default change still needs the lead's restart/PIE confirmation.
+The locomotion setup cvars are unchanged.
+
+**Log and module results (lead, 2026-11-30):**
+
+- Startup had no missing plugin, class or package errors; Map Check reported 0 errors and 0 warnings.
+  Startup warnings were the `idevice_id` launch failure (iOS tool, Bad CPU type), audio sample-rate query
+  and MCP licence notice.
+- At PIE start, one `LoadErrors` line reported `/Game/IdaFaber/Meshes/Girl/SKEL_UE5_F` depending on
+  `/Engine/EngineMeshes/Humanoid`, absent in UE 5.8. This purchased-pack dependency is unrelated to the
+  cleanup and remains unfixed; the log is not fully clean at PIE start.
+- Engine plugin MetaHumanSDK still loads via EnabledByDefault and pulls in RigLogic. The project does
+  not reference MetaHumanSDK; this behavior was not changed.
+- After adding AME, the lead ran `scripts/editor.sh restart`: it built and loaded AME with the same
+  startup log results above.

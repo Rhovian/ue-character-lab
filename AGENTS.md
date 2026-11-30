@@ -13,6 +13,6 @@ This repository has two roles. Read Project AME's ROADMAP §0 for the current ph
 - Python tooling runs in this repo's own environment (`uv sync`, then `uv run python …`). Blender-side scripts run in Blender's Python. Follow README Checks. Use Ruff's 120-column convention.
 - Only the Niles lead opens, connects to, drives or closes the Unreal editor, including `editor.sh`, `editor-py` and `editor-mcp`. Workers must not run UnrealEditor or contact its MCP server. Workers may edit scripts and run offline tests with private mocks.
 - There is one editor and one MCP listener at 127.0.0.1:8000. Do not open CharacterLab while ue-forest owns that listener.
-- Use the CharacterLab.uproject with UE 5.8. It is content-only until gameplay needs a C++ module.
+- Use CharacterLab.uproject with UE 5.8. Its minimal runtime C++ module is AME, with game and editor targets.
 - Do not change git config or LFS endpoints; the lead configures the local LFS backup before saving UE binary assets.
 - The TRELLIS image-to-3D experiment and the MetaHuman head fitting built on it are retired and removed. Do not resume them.
