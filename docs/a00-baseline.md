@@ -1,6 +1,6 @@
 # A00: baseline, decisions and ownership
 
-**Status:** 2026-11-30. Open questions and remaining work are tracked on the A00 map issue in this repo.
+**Status:** 2026-11-30. Open questions and remaining work are tracked on the [A00 map](https://github.com/Rhovian/ue-character-lab/issues/1).
 **Phase:** Exploration (Project AME ROADMAP §0). Gameplay is prototyped here in greybox; the island stays in ue-forest.
 
 Facts in §1–3 were observed by inspecting files on disk, without the editor. Anything that needs the editor to
@@ -85,7 +85,7 @@ from the Fab library and audited before its use is decided.
   edited; work through child assets, wrappers and separate input contexts.
 - **Mover.** The Mover plugins stay enabled; removing them is deferred (see `AGENTS.md`).
 
-### Open (tickets on the A00 map)
+### Open (tickets on the [A00 map](https://github.com/Rhovian/ue-character-lab/issues/1))
 
 - Which system owns abilities, health, damage and status effects: ACF, GAS, or a combination. Waits on the ACF
   spike.
