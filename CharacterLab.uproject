@@ -2,6 +2,13 @@
   "FileVersion": 3,
   "EngineAssociation": "5.8",
   "Description": "AME gameplay prototype (GASP + stand-in, greybox) and character-art track",
+  "Modules": [
+    {
+      "Name": "AME",
+      "Type": "Runtime",
+      "LoadingPhase": "Default"
+    }
+  ],
   "Plugins": [
     {
       "Name": "PythonScriptPlugin",

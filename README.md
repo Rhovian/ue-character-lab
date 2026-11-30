@@ -27,6 +27,22 @@ ruff check .
 bash -n scripts/editor.sh
 ```
 
+CharacterLab has a minimal runtime C++ module, `AME`, with game and editor targets for UE 5.8.
+After C++ changes, the **lead only** runs:
+
+```sh
+scripts/editor.sh restart
+```
+
+This saves and closes the editor, builds `CharacterLabEditor Mac Development` for arm64 with
+`-NoHotReload`, and reopens CharacterLab. For a build without reopening, use `scripts/editor.sh build`
+with the editor closed. A failed close or build stops the restart.
+Confirm `AME` loads and inspect `Saved/Logs/CharacterLab.log` for errors. Before starting `DefaultLevel` PIE,
+set `DDCvar.PawnClass 0` in the console to select `SandboxCharacter_CMC` (the default `-1` spawns Mover).
+Verify the controlled pawn is `SandboxCharacter_CMC`; use "next pawn" if needed. Then use "next visual"
+to select Mechanic Girl, and walk, run, sprint, crouch and traverse a `LevelBlock_Traversable`.
+The offline checks do not verify module loading or locomotion.
+
 ## Conventions
 
 `ruff.toml` uses ue-forest's 120-column convention; `.gitignore` carries its Python/macOS/Niles exclusions.

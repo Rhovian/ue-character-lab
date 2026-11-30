@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# Lead-only editor lifecycle; ported from ue-forest. No C++ build is needed.
+# Lead-only editor lifecycle; ported from ue-forest.
 # editor.sh open [args...]  launch CharacterLab with MCP on 127.0.0.1:8000 and verify Python
 # editor.sh close           save dirty packages, close the queue, then quit
 # editor.sh status          inspect process/listener ownership and probe MCP/Python
 # editor.sh kill            force quit this project; unsaved work is lost
+# editor.sh build           full build; the editor must be closed
+# editor.sh restart         close, build, open
 set -euo pipefail
 
 UE_ROOT=${UE_ROOT:-"/Users/Shared/Epic Games/UE_5.8"}
@@ -107,6 +109,11 @@ mcp_probe() {
 }
 mcp_up() {
   local probe_end=$((SECONDS + $1)) pids budget reply
+  # UE 5.8 LaunchEngineLoop.cpp PreInit logs this before its blocking rebuild dialog.
+  if [[ -f "$LOG" ]] && grep -Fq "Incompatible or missing module:" "$LOG"; then
+    echo "project module missing or incompatible; see $LOG. Close the startup dialog/editor (or scripts/editor.sh kill), then scripts/editor.sh build." >&2
+    exit 1
+  fi
   bind_failed && { echo "fresh editor log $LOG: MCP could not bind port $PORT" >&2; exit 1; }
   kill -0 "$editor_pid" 2>/dev/null || { echo "launched editor pid $editor_pid exited; see $LOG" >&2; exit 1; }
   pids=$(holders) || return
@@ -148,6 +155,11 @@ wait_for() {
   return 1
 }
 stopped() { ! running; }
+
+build() {
+  bounded 3600 "$UE_ROOT/Engine/Build/BatchFiles/Mac/Build.sh" CharacterLabEditor Mac Development \
+    -Project="$UPROJECT" -Architecture=arm64 -NoHotReload
+}
 
 [[ "${BASH_SOURCE[0]}" == "$0" ]] || return 0  # allow offline checks of lifecycle helpers
 
@@ -243,8 +255,15 @@ PYTHON
     fi
     exit "$failed"
     ;;
+  build)
+    running && { echo "close the editor first" >&2; exit 1; }
+    build
+    ;;
+  restart)
+    "$0" close && "$0" build && "$0" open
+    ;;
   *)
-    sed -n '2,6p' "$0" >&2
+    sed -n '2,8p' "$0" >&2
     exit 2
     ;;
 esac
