@@ -4,14 +4,6 @@
   "Description": "AME gameplay prototype (GASP + stand-in, greybox) and character-art track",
   "Plugins": [
     {
-      "Name": "MetaHumanCharacter",
-      "Enabled": true
-    },
-    {
-      "Name": "MetaHuman",
-      "Enabled": true
-    },
-    {
       "Name": "PythonScriptPlugin",
       "Enabled": true
     },
@@ -40,10 +32,6 @@
       "Enabled": true
     },
     {
-      "Name": "MetaHumanGenerator",
-      "Enabled": true
-    },
-    {
       "Name": "AllToolsets",
       "Enabled": false
     },
@@ -60,10 +48,6 @@
     },
     {
       "Name": "AnimationWarping",
-      "Enabled": true
-    },
-    {
-      "Name": "RigLogic",
       "Enabled": true
     },
     {
