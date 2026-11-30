@@ -1,7 +1,7 @@
 {
   "FileVersion": 3,
   "EngineAssociation": "5.8",
-  "Description": "AME head-only MetaHuman fitting experiments",
+  "Description": "AME gameplay prototype (GASP + stand-in, greybox) and character-art track",
   "Plugins": [
     {
       "Name": "MetaHumanCharacter",

@@ -1,0 +1,14 @@
+[project]
+name = "ue-character-lab"
+version = "0"
+description = "Offline tooling for the AME character lab (run Blender-side scripts with Blender's own Python)"
+requires-python = ">=3.11,<3.12"
+dependencies = [
+    "numpy>=2.4,<3",
+    "scipy>=1.17,<2",
+    "pillow",
+    "opencv-python-headless",
+]
+
+[tool.uv]
+package = false
