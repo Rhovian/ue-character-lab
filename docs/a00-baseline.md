@@ -41,7 +41,7 @@ CMC ABP. The ABP carries Epic's note: "Montage root motion and warping will not 
 `TargetDummy`, `Teleporter_*`, plus materials and meshes.
 
 **Plugins of note.** PoseSearch, Chooser, MotionWarping, AnimationWarping, AnimationLocomotionLibrary,
-SmartObjects, GameplayInteractions and Locomotor are enabled. GameplayAbilities is not. Mover, ChaosMover,
+SmartObjects, GameplayInteractions and Locomotor are enabled. On `acf-spike`, ACF enables GameplayAbilities. Mover, ChaosMover,
 MoverExamples and NetworkPrediction must stay enabled (see `AGENTS.md`).
 
 **Gameplay tags.** Only GASP's redirects; there are no project tags yet.
@@ -136,3 +136,46 @@ The locomotion setup cvars are unchanged.
   not reference MetaHumanSDK; this behavior was not changed.
 - After adding AME, the lead ran `scripts/editor.sh restart`: it built and loaded AME with the same
   startup log results above.
+
+## 6. ACF foundation spike (#7, `acf-spike`, 2026-11-30)
+
+**Spike complete: source review plus a passing minimal editor probe, run by the lead.** ACF 4.6 builds on this Mac:
+the lead reports
+`Result: Succeeded` in 284 seconds with 0 warnings, and `Mounting Project plugin AscentCombatFramework`.
+GameplayAbilities, GameFeatures, MetaHuman, AllToolsets and MCPClientToolset also mount. One new log error
+reports missing Asset Manager settings for `GameFeatureData`; ACF's plugin `Config/DefaultGame.ini:12`
+contains the intended rule, but effective project settings still need attention.
+
+The lead ran `scripts/editor-py runs/acf-spike/probe.py` on UE `5.8.4-58902052+++UE5+Release-5.8`:
+exit 0, three passing cases, no probe exceptions, and PIE stopped successfully. Human (`PC_Sandbox_C`)
+and AI (`AIController`) instances of a `SandboxCharacter_CMC` child activated the same `ACFActionAbility`
+and played a transient `DefaultSlot` montage. Both retained `/Script/Engine.CharacterMovementComponent`
+and `SandboxCharacter_CMC_ABP_C` before/after. An AI-controlled plain Pawn activated the same ability class
+without animation. All three ASCs were GAS components. The fixture animation was the UEFN jump fall loop;
+this proves the tested activation/playback path, not attack quality, actual input/BT wiring, damage/defeat,
+attribute changes, visual pose correctness, root-motion recovery, drone flight or replication.
+
+Source findings: ACF's ASC extends GAS and accepts ordinary character owners
+(`Plugins/ACF/Source/ActionsSystem/Public/Components/ACFAbilitySystemComponent.h:32`). Its generic montage
+path uses GAS and the avatar's existing anim instance (`ActionsSystem/Private/ACFGameplayAbility.cpp:273`,
+relative to the same ACF Source root). Compatible montages can target GASP's `DefaultSlot`.
+The supplied ACF character installs its own movement component (`AscentCombatFramework/Private/Actors/ACFCharacter.cpp:64`);
+its initializer and combat AI cast to that character. Component reuse therefore needs explicit project glue,
+not a change to GASP's parent, movement or ABP. ACF supplies combo/notify, collision, equipment, status and AI
+systems, but the engineer moveset, damage forwarding, game-mode collision master, camera/AI integration and
+opening rules remain project work.
+
+Replication must be built from the start per the operator's ruling; the full co-op proof remains deferred.
+ACF uses GAS prediction/replication and replicated components, but damage handler `LastDamageReceived` is
+declared with `ReplicatedUsing` and omitted from its lifetime registration
+(`AscentCombatFramework/Public/Components/ACFDamageHandlerComponent.h:212`,
+`AscentCombatFramework/Private/Components/ACFDamageHandlerComponent.cpp:142`). Remote hit reactions need an
+explicit check; standalone playback cannot prove networking.
+
+Recommendation: preserve GASP CMC/ABP, use a single server-authoritative GAS foundation and selectively reuse
+ACF through project-owned glue, starting with the tested component/action path. Do not adopt ACF's complete
+character/AI stack on the engineer. This is a recommendation, not a committed foundation decision.
+The seven-question resolution draft with source references is `runs/acf-spike/resolution.md`; full runtime
+results are `runs/acf-spike/probe.json`. Only `/Game/AME/Test/Spike/BP_ACFProbe_CMC` and `BP_ACFProbe_Pawn`
+were saved. Actors/montages existed only in PIE; no GASP, ACF or stand-in assets were modified.
+Remove those two child fixtures when discarding the throwaway spike; no permanent integration was made.
