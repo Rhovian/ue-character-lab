@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class CoreVitalsTests(unittest.TestCase):
-    def test_authority_chip_validation_and_single_defeat(self):
+    def test_authority_chip_defeat_and_control_retention(self):
         # No Core tests existed. A10's window test and A20's flight test do not exercise these rules.
         # One native run covers independent rule dimensions without repeating a gameplay workflow.
         program = r'''
@@ -47,6 +47,11 @@ int main() {
     assert(!latch.Update(true, 0)); // Healing does not reset M1's per-lifetime latch.
     DefeatLatch overkill;
     assert(overkill.Update(true, -10));
+    assert(KeepDroneControlAfterDefeat(true, true, true));
+    // Independently reject live engineer, unavailable drone, and absent direct possession.
+    assert(!KeepDroneControlAfterDefeat(false, true, true));
+    assert(!KeepDroneControlAfterDefeat(true, false, true));
+    assert(!KeepDroneControlAfterDefeat(true, true, false));
 }
 '''
         with tempfile.TemporaryDirectory() as directory:

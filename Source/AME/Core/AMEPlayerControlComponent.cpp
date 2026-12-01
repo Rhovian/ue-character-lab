@@ -125,7 +125,16 @@ void UAMEPlayerControlComponent::RecoverEngineer()
     if (!PC || !PC->HasAuthority() || !bCoverApplied || bRecovering) return;
     TGuardValue<bool> RecoveryGuard(bRecovering, true);
     auto* ASC = UAMEAbilitySystemComponent::Find(Engineer);
-    const bool EngineerAlive = ASC && !ASC->IsDefeated();
+    const bool EngineerDefeated = ASC && ASC->IsDefeated();
+    const bool EngineerAlive = ASC && !EngineerDefeated;
+    const auto* DroneASC = UAMEAbilitySystemComponent::Find(Drone);
+    const bool DroneCanAct = DroneASC && DroneASC->CanAct();
+    const bool ControlsDrone = IsValid(Drone) && PC->GetPawn() == Drone;
+    if (AME::Core::KeepDroneControlAfterDefeat(EngineerDefeated, DroneCanAct, ControlsDrone))
+    {
+        RestoreEngineerState();
+        return; // No hand-back to the defeated engineer; keep direct drone possession.
+    }
     if (PC->GetPawn() == Drone) PC->UnPossess();
     if (EngineerAlive && (!Engineer->GetController() || Engineer->GetController() == PC))
         PC->Possess(Engineer);

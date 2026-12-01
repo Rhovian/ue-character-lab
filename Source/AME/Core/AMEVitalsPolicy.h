@@ -13,6 +13,12 @@ namespace AME::Core
         return RawDamage * (Blocking ? ChipFraction : 1.f);
     }
 
+    // Operator ruling: a live directly controlled drone remains playable after engineer defeat.
+    inline bool KeepDroneControlAfterDefeat(bool EngineerDefeated, bool DroneCanAct, bool ControlsDrone)
+    {
+        return EngineerDefeated && DroneCanAct && ControlsDrone;
+    }
+
     // GAS Health change delegates fire for every change, not only damage executions.
     // UE 5.8 AbilitySystemComponent.h GetGameplayAttributeValueChangeDelegate does not latch defeat.
     class DefeatLatch

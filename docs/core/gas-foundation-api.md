@@ -1,8 +1,9 @@
 # Core #16: M1 API contract
 
 Status: A10 rebound at `2baca07` and A20 rebound at `87fda5d` confirm the original shared contract,
-with the lead's cross-family review verifying their call sites. Review follow-up adds `GetCommandRange()`
-to the drone interface; the lead has relayed this extension to A20, whose updated override/confirmation is pending.
+with the lead's cross-family review verifying their call sites. The `GetCommandRange()` override was also
+observed read-only on A20 at `8a99d19`. Operator review rulings retain the native HUD for M1 playtesting and
+keep the player in a live direct drone when the engineer is defeated.
 Offline source implementation is present; lead build/runtime checks remain pending.
 Base `745d3fc`; branch `pkg/core/16-gas-foundation`. Exploration only; GASP CMC and its hidden montage
 mannequin remain in place. Initial read-only seam inspection used A10 `ce9bb14` and A20 `2443aed`.
@@ -60,7 +61,10 @@ instant GameplayEffect was applied. It is not a defeat return value. Neither fun
 The operator ruled 5% through neutral block (2026-11-30); the 0.05 default remains tunable.
 
 Public AME dependencies: `GameplayAbilities`, `GameplayTags`, `GameplayTasks`, `CollisionsManager`,
-`StateTreeModule`, `GameplayStateTreeModule`, plus `EnhancedInput` and `InputCore` for the controller.
+`StateTreeModule`, `GameplayStateTreeModule`, `NavigationSystem`, plus `EnhancedInput` and `InputCore`
+for the controller. `NavigationSystem` is public for **A20's ground-navmesh pathfinding**: complete-path queries
+using the engineer as agent context, raised ground waypoints executed through CMC/StateTree, with partial/missing
+paths rejected. A20 requested no additional AIModule dependency for this plan.
 `CollisionsManager` must stay public for **A10's ACF blade trace component**, as well as Core's game-mode
 collision master. It transitively brings ACF's `AscentGASRuntime` and `AscentTeams`; A10 disables ACF's
 auto-damage and continues using Core/GAS as the damage authority.
@@ -103,8 +107,12 @@ Returning first possesses the saved engineer, restores its prior state, removes 
 same recovery path. Controller cleanup restores movement/crouch/cover/look state without re-possessing or
 resuming autonomy. The authority Tick watchdog handles loss/external unpossession, alongside the synchronous
 failed-possession check. Engineer is server-only controller state; only the Drone reference replicates to the owner.
-If engineer is destroyed/defeated, restore state safely without repossessing
-it; drone stops through A20 unpossession. No respawn policy is invented here.
+If the engineer is defeated while the player directly controls a live drone, Core restores the engineer's
+saved state/removes cover but keeps drone possession; Return cannot hand back to the defeated engineer.
+A20 must permit responsible direct flight in that state, while still validating the drone's own health/authority.
+Autonomous follow/reposition still requires a live engineer. Destroyed engineer, unavailable drone or external
+unpossession retains the existing safe recovery behavior; no defeated/destroyed engineer is repossessed.
+No defeat/respawn flow is added. The operator explicitly retained AAMEHUD/HUDClass for the M1 playtest.
 
 `AAMEGameMode` hosts `UACMCollisionsMasterComponent`; lead creates `/Game/AME/Core/BP_AMEGameMode`
 from it, selecting the project controller child and A10 engineer child. Only the lead changes greybox World
@@ -112,8 +120,9 @@ Settings; `DefaultLevel` and purchased/GASP assets remain the locomotion baselin
 
 ## Acceptance and lead queue
 
-The original contract has been confirmed through both package rebinds above; A20 must implement/confirm the
-review follow-up getter before its dependent build. Offline checks cannot prove
+The original contract has been confirmed through both package rebinds above; the getter override is present
+on the observed A20 SHA. A20's direct-flight eligibility must incorporate the engineer-defeat ruling before
+its affected runtime checks. Offline checks cannot prove
 UHT/build, GAS replication, montage actor info, possession, crouch restoration, device input or locomotion.
 Lead builds the reviewed Core and rebound packages using its scheduled build queue and
 `scripts/editor.sh restart`, checks AME load and README locomotion, then runs authority/duplicate lethal hit/block chip/defeat tests and drone follow/reposition/direct/return,

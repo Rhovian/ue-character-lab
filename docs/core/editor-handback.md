@@ -4,7 +4,9 @@ Worker stays offline. No Unreal build, PIE, binary authoring or device tests hav
 Use branch `pkg/core/16-gas-foundation`; exact frozen source SHA goes in the Niles report.
 Dependencies: A10 rebind of `CanAttack`/`ApplyHit`, A20 rebind of the native drone/ASC interfaces.
 Core alone has no compile-time dependency on either package's source. Review follow-up extends
-IAMEDroneControl with GetCommandRange; A20 must provide the getter before its dependent build.
+IAMEDroneControl with GetCommandRange (override observed at A20 `8a99d19`). A20 must also apply the operator's
+engineer-defeat direct-control exception before the affected runtime checks. NavigationSystem is public for
+A20's ground-navmesh queries with engineer agent context/complete-path validation; no AIModule was requested.
 Keep CollisionsManager public for A10's ACF
 blade trace classes and Core's game-mode collision master (transitive ACF AscentGASRuntime/AscentTeams).
 
@@ -120,12 +122,16 @@ fixture mutations. A normal short operator input session may be separately sched
   restores saved mode/crouch intent, removes only Core's cover tag contribution and explicitly RequestFollow.
 - Failure/loss: drone already controlled rejects direct without changing engineer state; forced possession failure,
   external unpossession, drone defeat and drone destruction during flight all restore the live engineer safely.
-  Engineer loss while flying unpossesses drone without repossessing a defeated/destroyed engineer. Cover/look
-  state clears on controller cleanup without Possess/UnPossess/RequestFollow or a new PossessedBy event.
+  On engineer defeat during direct flight, retain the same live drone/controller possession on server and
+  owning client, remove cover/restore the engineer's saved state, continue direct flight/look, and reject Return
+  to the defeated engineer. Check repeated Return and later drone loss without reviving/possessing the engineer.
+  Repeat with drone defeated/disabled too: the keep-control exception must not apply. Engineer destruction or
+  external unpossession retains safe recovery without possessing an invalid engineer. Cover/look state clears on controller cleanup without Possess/UnPossess/RequestFollow or a new PossessedBy event.
   Drone loss/defeat and external unpossession recover by the next authority Tick (A20 already gates/stops
-  flight against a non-live pair); failed Possess is checked synchronously. A20 must gate its steering/input
-  against dead/disabled pair state.
+  autonomous flight against a non-live pair); failed Possess is checked synchronously. A20 must distinguish
+  responsible direct flight after engineer defeat from autonomous commands that still need the live pair.
 
 Operator playtests remain separate: engineer locomotion/attack feel, readable radial controls with both devices,
-direct drone flight around obstacles, return while standing/crouched, and drone loss/cover fallback. Build,
+direct drone flight around obstacles, return while standing/crouched, engineer defeat while staying in the
+live drone, the retained AAMEHUD radial feedback, and drone loss/cover fallback. Build,
 agent runtime observations, cross-family review and operator acceptance must be recorded independently.
