@@ -11,6 +11,7 @@ class UDroneTuning;
 class UStateTreeComponent;
 class UStaticMeshComponent;
 class UCameraComponent;
+class USpringArmComponent;
 
 UENUM(BlueprintType)
 enum class EDroneFlightMode : uint8 { Hold, Follow, Reposition, Direct, Blocked };
@@ -25,6 +26,7 @@ public:
     ADroneCharacter();
     virtual void Tick(float DeltaSeconds) override;
     virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override;
+    virtual float GetCommandRange() const override;
     virtual void PossessedBy(AController* NewController) override;
     virtual void UnPossessed() override;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
@@ -51,6 +53,8 @@ public:
     TObjectPtr<UStaticMeshComponent> Gun;
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Drone")
     TObjectPtr<UCameraComponent> FlightCamera;
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Drone")
+    TObjectPtr<USpringArmComponent> CameraArm;
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Drone")
     TObjectPtr<UDroneTuning> Tuning;
     UPROPERTY(Replicated, BlueprintReadOnly, Category="Drone")
@@ -67,7 +71,11 @@ private:
     bool CanFly(APawn* Engineer) const;
     bool IsAuthorized(AController* Requester) const;
     void StopFlight(EDroneFlightMode Mode);
-    FVector FollowDestination() const;
+    FVector FollowDestination(APawn* Engineer) const;
+    UFUNCTION()
+    void ReportFlightHit(UPrimitiveComponent* HitComponent, AActor* OtherActor,
+        UPrimitiveComponent* OtherComponent, FVector NormalImpulse, const FHitResult& Hit);
+    float TelemetryElapsed = 0;
     const UDroneTuning& Settings() const;
-    AME::Drone::ProgressWatch Progress;
+    AME::Drone::AutonomyPolicy Progress;
 };

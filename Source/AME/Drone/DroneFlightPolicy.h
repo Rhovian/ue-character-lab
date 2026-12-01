@@ -3,40 +3,64 @@
 #include <algorithm>
 #include <cmath>
 
-// Engine-independent command policy. UE 5.8 CharacterMovementComponent supplies swept
-// collision, acceleration and braking; it does not bound blocked command duration.
-// See Engine/Source/Runtime/Engine/Private/Components/CharacterMovementComponent.cpp,
-// PhysFlying and CalcVelocity. No second movement integrator or path-search loop here.
+// UE 5.8 CharacterMovementComponent.cpp PhysFlying/CalcVelocity supplies swept
+// collision, acceleration and braking, but no bounded blocked-command policy.
 namespace AME::Drone
 {
-inline bool AcceptCommand(bool Authority, bool Authorized, bool Direct, double Distance, double Range)
+struct Point { double X = 0, Y = 0, Z = 0; };
+inline double Distance(Point A, Point B)
 {
-    return Authority && Authorized && !Direct && std::isfinite(Distance) && Distance >= 0 && Distance <= Range;
+    return std::sqrt((A.X-B.X)*(A.X-B.X) + (A.Y-B.Y)*(A.Y-B.Y) + (A.Z-B.Z)*(A.Z-B.Z));
+}
+inline Point FollowTarget(Point Engineer, double YawDegrees, Point Offset)
+{
+    const double Yaw = YawDegrees * 3.14159265358979323846 / 180;
+    return {Engineer.X + Offset.X*std::cos(Yaw) - Offset.Y*std::sin(Yaw),
+        Engineer.Y + Offset.X*std::sin(Yaw) + Offset.Y*std::cos(Yaw), Engineer.Z + Offset.Z};
+}
+inline bool InRange(double Length, double Range)
+{
+    return std::isfinite(Length) && Length >= 0 && Length <= Range;
+}
+inline double ApproachSpeed(double Length, double Tolerance, double Braking, double Maximum)
+{
+    return std::min(Maximum, std::sqrt(2 * Braking * std::max(0.0, Length - Tolerance)));
 }
 
-inline double ApproachSpeed(double Distance, double Tolerance, double Braking, double Maximum)
+enum class AutonomyAction { Steer, Wait, Hold, Blocked };
+struct AutonomyDecision { AutonomyAction Action; Point Target; };
+struct AutonomyPolicy
 {
-    return std::min(Maximum, std::sqrt(2 * Braking * std::max(0.0, Distance - Tolerance)));
-}
-
-struct ProgressWatch
-{
-    double Best = 0;
+    Point PreviousLocation, PreviousTarget;
+    double Progress = 0;
     double Stalled = 0;
 
-    void Reset(double Distance) { Best = Distance; Stalled = 0; }
-
-    bool Update(double Distance, double DeltaTime, double MinimumProgress, double Timeout)
+    void Reset(Point Location, Point Target)
     {
-        if (Best - Distance >= MinimumProgress)
+        PreviousLocation = Location;
+        PreviousTarget = Target;
+        Progress = Stalled = 0;
+    }
+
+    AutonomyDecision Step(bool Following, Point Location, Point Follow, Point Destination, double DeltaTime,
+        double Tolerance, double Range, double MinimumProgress, double Timeout)
+    {
+        const Point Target = Following ? Follow : Destination;
+        // Measure drone motion against the previous target: engineer translation/turns
+        // cannot masquerade as blocked flight. Signed progress prevents oscillation resets.
+        Progress += Distance(PreviousLocation, PreviousTarget) - Distance(Location, PreviousTarget);
+        PreviousLocation = Location;
+        PreviousTarget = Target;
+        const double Length = Distance(Location, Target);
+        if (!InRange(Length, Range)) return {AutonomyAction::Blocked, Target};
+        if (Length <= Tolerance)
         {
-            Reset(Distance);
+            Progress = Stalled = 0;
+            return {Following ? AutonomyAction::Wait : AutonomyAction::Hold, Target};
         }
-        else
-        {
-            Stalled += DeltaTime;
-        }
-        return Stalled >= Timeout;
+        if (Progress >= MinimumProgress) Progress = Stalled = 0;
+        else Stalled += DeltaTime;
+        return {Stalled >= Timeout ? AutonomyAction::Blocked : AutonomyAction::Steer, Target};
     }
 };
 }

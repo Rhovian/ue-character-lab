@@ -1,52 +1,86 @@
-"""Exercise the production policy without loading Unreal or its build tools."""
+"""Exercise production decisions without Unreal or its build tools."""
 
-import pathlib
 import subprocess
 import tempfile
 import unittest
+from pathlib import Path
 
-ROOT = pathlib.Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[1]
 
 
 class DroneFlightTests(unittest.TestCase):
-    def test_command_authority_stopping_and_bounded_recovery(self):
-        # No earlier Drone tests exist. This compiles the production header, not a Python model.
-        source = r'''
+    def test_command_range_follow_tracking_and_bounded_recovery(self):
+        program = r'''
 #include "Source/AME/Drone/DroneFlightPolicy.h"
 #include <cassert>
 #include <limits>
 int main() {
     using namespace AME::Drone;
-    assert(AcceptCommand(true, true, false, 3000, 3000));
-    assert(!AcceptCommand(false, true, false, 100, 3000));
-    assert(!AcceptCommand(true, false, false, 100, 3000));
-    assert(!AcceptCommand(true, true, true, 100, 3000));
+    for (double distance : {0., 3000.}) assert(InRange(distance, 3000));
     for (double distance : {-1., 3001., std::numeric_limits<double>::infinity(),
                             std::numeric_limits<double>::quiet_NaN()})
-        assert(!AcceptCommand(true, true, false, distance, 3000));
+        assert(!InRange(distance, 3000));
     assert(ApproachSpeed(35, 35, 1000, 500) == 0);
     assert(ApproachSpeed(10000, 35, 1000, 500) == 500);
     assert(ApproachSpeed(40, 35, 1000, 500) == 100);
-    ProgressWatch watch;
-    watch.Reset(1000);
-    assert(!watch.Update(995, 1, 10, 2));
-    assert(watch.Update(991, 1, 10, 2)); // Small gains cannot reset the timeout forever.
-    watch.Reset(1000);
-    assert(!watch.Update(990, 1.9, 10, 2)); // Meaningful progress resets elapsed time.
-    assert(!watch.Update(990, 1.9, 10, 2));
-    assert(watch.Update(990, .1, 10, 2));
-    watch.Reset(400);
-    assert(!watch.Update(400, 1, 10, 2)); // A new explicit command starts a new window.
+    const Point offset{-250,100,150}, engineer{1000,2000,20};
+    const Point expected[] = {{750,2100,170}, {900,1750,170}, {1250,1900,170}};
+    for (int i = 0; i < 3; ++i)
+        assert(Distance(FollowTarget(engineer, i*90, offset), expected[i]) < 1e-8);
+    AutonomyPolicy policy;
+    auto step = [&](bool follow, Point location, Point target, double dt) {
+        return policy.Step(follow, location, target, target, dt, 35, 3000, 10, 2).Action;
+    };
+    policy.Reset({}, {35,0,0});
+    assert(step(true, {}, {35,0,0}, 3) == AutonomyAction::Wait);
+    assert(step(false, {}, {35,0,0}, 3) == AutonomyAction::Hold);
+    // Walking at a steady follow distance, then sprinting away, still makes flight progress.
+    for (int i = 1; i <= 50; ++i) {
+        const double x = i*50;
+        const double gap = i <= 25 ? 60 : 60+(i-25)*20;
+        assert(step(true, {x,0,0}, {x+gap,0,0}, .1) == AutonomyAction::Steer);
+    }
+    // A yaw-driven target jump is not a stall while we approach the new point.
+    policy.Reset({}, {100,0,0});
+    assert(step(true, {}, {-500,0,0}, .1) == AutonomyAction::Steer);
+    for (int i = 1; i <= 25; ++i)
+        assert(step(true, {-i*10.,0,0}, {-500,0,0}, .1) == AutonomyAction::Steer);
+    // Moving target alone cannot reset the timeout for an obstructed drone.
+    policy.Reset({}, {100,0,0});
+    assert(step(true, {}, {200,0,0}, 1) == AutonomyAction::Steer);
+    assert(step(true, {}, {300,0,0}, 1) == AutonomyAction::Blocked);
+    // Neither tiny gains nor back-and-forth motion can evade the same bound.
+    for (double lastX : {9., 0.}) {
+        policy.Reset({}, {1000,0,0});
+        assert(step(false, {5,0,0}, {1000,0,0}, 1) == AutonomyAction::Steer);
+        assert(step(false, {lastX,0,0}, {1000,0,0}, 1) == AutonomyAction::Blocked);
+    }
+    policy.Reset({}, {100,0,0});
+    assert(step(false, {10,0,0}, {100,0,0}, 1.9) == AutonomyAction::Steer);
+    assert(step(false, {10,0,0}, {100,0,0}, 1.9) == AutonomyAction::Steer);
+    assert(step(false, {10,0,0}, {100,0,0}, .1) == AutonomyAction::Blocked);
+    policy.Reset({}, {100,0,0}); // Explicit new command resets the window.
+    assert(step(false, {}, {100,0,0}, 1) == AutonomyAction::Steer);
+    assert(step(true, {}, {3001,0,0}, 0) == AutonomyAction::Blocked);
+    assert(step(true, {}, {std::numeric_limits<double>::quiet_NaN(),0,0}, 0) == AutonomyAction::Blocked);
+    // Range rejection takes priority even if misconfigured tolerance is larger.
+    assert(policy.Step(true, {}, {3001,0,0}, {}, 0, 4000, 3000, 10, 2).Action == AutonomyAction::Blocked);
+    // Mode selects a fresh follow point or preserves the explicit reposition point.
+    policy.Reset({}, {100,0,0});
+    const auto follow = policy.Step(true, {}, {100,0,0}, {5000,0,0}, 0, 35, 3000, 10, 2);
+    assert(follow.Action == AutonomyAction::Steer && follow.Target.X == 100);
+    const auto reposition = policy.Step(false, {}, {100,0,0}, {5000,0,0}, 0, 35, 3000, 10, 2);
+    assert(reposition.Action == AutonomyAction::Blocked && reposition.Target.X == 5000);
 }
 '''
-        with tempfile.TemporaryDirectory() as folder:
-            cpp = pathlib.Path(folder) / "flight.cpp"
-            exe = pathlib.Path(folder) / "flight"
-            cpp.write_text(source)
-            subprocess.run(
-                ["clang++", "-std=c++17", "-Wall", "-Wextra", "-Werror", "-I", str(ROOT), str(cpp), "-o", str(exe)],
-                check=True,
-                capture_output=True,
-                text=True,
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "flight.cpp"
+            executable = Path(directory) / "flight"
+            source.write_text(program)
+            compiled = subprocess.run(
+                ["c++", "-std=c++17", "-Wall", "-Wextra", "-Werror", "-I", str(ROOT),
+                 str(source), "-o", str(executable)], check=False, capture_output=True, text=True, timeout=30,
             )
-            subprocess.run([str(exe)], check=True, capture_output=True, text=True)
+            self.assertEqual(compiled.returncode, 0, compiled.stdout + compiled.stderr)
+            checked = subprocess.run([str(executable)], check=False, capture_output=True, text=True, timeout=5)
+            self.assertEqual(checked.returncode, 0, checked.stdout + checked.stderr)
