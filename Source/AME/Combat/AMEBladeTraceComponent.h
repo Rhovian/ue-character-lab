@@ -8,6 +8,8 @@
 class UAbilitySystemComponent;
 class UGameplayAbility;
 
+DECLARE_LOG_CATEGORY_EXTERN(LogAMECombat, Log, All);
+
 // Owns only the blade trace session. GAS owns the ability, montage, attributes and defeat.
 UCLASS(ClassGroup = "AME", meta = (BlueprintSpawnableComponent))
 class AME_API UAMEBladeTraceComponent : public UACMCollisionManagerComponent
@@ -23,7 +25,7 @@ public:
     bool CanBegin(UAbilitySystemComponent* ASC, bool bHeavy) const;
     bool BeginSwing(UGameplayAbility* Ability, UAbilitySystemComponent* ASC, bool bHeavy);
     void FinishSwing(UGameplayAbility* Ability);
-    const FAMEAttackMove& GetMove(bool bHeavy) const;
+    const FAMEAttackMove& GetSwingMove() const { return Move; }
 
 protected:
     virtual void BeginPlay() override;
@@ -42,6 +44,8 @@ private:
     bool bWindowOpened = false;
     bool bWindowClosed = false;
 
+    const FAMEAttackMove& GetMove(bool bHeavy) const;
+    const TCHAR* GetConfigurationError(UAbilitySystemComponent* ASC, bool bHeavy) const;
     bool IsInActiveWindow() const;
     void CloseWindow();
     UFUNCTION()

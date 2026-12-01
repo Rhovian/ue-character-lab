@@ -11,6 +11,8 @@
 #include "GameFramework/Character.h"
 #include "GameFramework/GameModeBase.h"
 
+DEFINE_LOG_CATEGORY(LogAMECombat);
+
 namespace
 {
 const FName BladeTraceName(TEXT("AME_M1_Blade"));
@@ -46,17 +48,45 @@ const FAMEAttackMove& UAMEBladeTraceComponent::GetMove(bool bHeavy) const
     return bHeavy ? Moveset->Heavy : Moveset->Light;
 }
 
-bool UAMEBladeTraceComponent::CanBegin(UAbilitySystemComponent* ASC, bool bHeavy) const
+const TCHAR* UAMEBladeTraceComponent::GetConfigurationError(UAbilitySystemComponent* ASC, bool bHeavy) const
 {
     const ACharacter* Character = Cast<ACharacter>(GetOwner());
-    const AGameModeBase* GameMode = GetWorld()->GetAuthGameMode();
     USkeletalMeshComponent* Mesh = Character ? Character->GetMesh() : nullptr;
-    return GetOwner()->HasAuthority() && !SwingAbility && Moveset && ASC
-        && ASC->GetAvatarActor() == Character && ASC->AbilityActorInfo.IsValid()
-        && ASC->AbilityActorInfo->SkeletalMeshComponent.Get() == Mesh
-        && Mesh && Mesh->VisibilityBasedAnimTickOption == EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones
-        && GameMode && GameMode->FindComponentByClass<UACMCollisionsMasterComponent>()
-        && GetMove(bHeavy).IsValidFor(Mesh) && UAMEGameplayLibrary::CanAttack(ASC);
+    const UWorld* World = GetWorld();
+    const AGameModeBase* GameMode = World ? World->GetAuthGameMode() : nullptr;
+    if (!Character || !Mesh) return TEXT("Blade component requires a character with a hidden mannequin mesh");
+    if (!Moveset) return TEXT("Assign Moveset on the blade component template");
+    if (!ASC) return TEXT("Shared ASC missing");
+    if (ASC->GetAvatarActor() != Character) return TEXT("ASC avatar must be the engineer");
+    if (!ASC->AbilityActorInfo.IsValid() || ASC->AbilityActorInfo->SkeletalMeshComponent.Get() != Mesh)
+        return TEXT("ASC actor info must use the hidden mannequin mesh");
+    if (Mesh->VisibilityBasedAnimTickOption != EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones)
+        return TEXT("Hidden mannequin must always tick pose and refresh bones");
+    if (Mesh->bEnableUpdateRateOptimizations) return TEXT("Disable update-rate optimizations on hidden mannequin");
+    if (!GameMode || !GameMode->FindComponentByClass<UACMCollisionsMasterComponent>())
+        return TEXT("Authoritative game mode requires ACF collision master");
+    return GetMove(bHeavy).GetConfigurationError(Mesh);
+}
+
+bool UAMEBladeTraceComponent::CanBegin(UAbilitySystemComponent* ASC, bool bHeavy) const
+{
+    if (!GetOwner() || !GetOwner()->HasAuthority() || SwingAbility)
+    {
+        UE_LOG(LogAMECombat, Verbose, TEXT("Attack rejected: no authority or another swing is active"));
+        return false;
+    }
+    if (const TCHAR* Error = GetConfigurationError(ASC, bHeavy))
+    {
+        UE_LOG(LogAMECombat, Warning, TEXT("%s %s attack rejected: %s"), *GetNameSafe(GetOwner()),
+            bHeavy ? TEXT("heavy") : TEXT("light"), Error);
+        return false;
+    }
+    if (!UAMEGameplayLibrary::CanAttack(ASC))
+    {
+        UE_LOG(LogAMECombat, Verbose, TEXT("Attack rejected by Core live/disabled/defeated check"));
+        return false;
+    }
+    return true;
 }
 
 bool UAMEBladeTraceComponent::BeginSwing(UGameplayAbility* Ability, UAbilitySystemComponent* ASC, bool bHeavy)
@@ -120,10 +150,12 @@ void UAMEBladeTraceComponent::TickComponent(float DeltaTime, ELevelTick TickType
 
 void UAMEBladeTraceComponent::HandleBladeHit(const FHitResult& Hit)
 {
-    if (IsInActiveWindow() && IsValid(Hit.GetActor()) && Hit.GetActor() != GetOwner()
-        && UAMEGameplayLibrary::CanAttack(SourceASC))
+    // ACF ignores the owner; Core owns target/team/live-state and damage/chip validation.
+    if (IsInActiveWindow()
+        && !UAMEGameplayLibrary::ApplyDamage(SourceASC, Hit, Move.Damage, bHeavySwing, Move.BlockChipFraction))
     {
-        UAMEGameplayLibrary::ApplyDamage(SourceASC, Hit, Move.Damage, bHeavySwing, Move.BlockChipFraction);
+        UE_LOG(LogAMECombat, Verbose, TEXT("Blade hit rejected by Core damage eligibility/tuning: %s"),
+            *GetNameSafe(Hit.GetActor()));
     }
 }
 

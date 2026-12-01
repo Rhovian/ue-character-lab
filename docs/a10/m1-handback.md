@@ -25,7 +25,7 @@ ignore list. It sets one trace, disables ACF auto-damage even when inherited Blu
 and forwards only authority-observed active-window hits to Core via `UAMEGameplayLibrary::ApplyDamage`.
 It traces Pawn object types.
 The hidden `ACharacter::GetMesh()` must be the ASC actor-info skeletal mesh, have valid blade sockets and
-always refresh its pose/bones. Collision-master tick prerequisites place sweeps after pose/window evaluation.
+always refresh its pose/bones with update-rate optimization disabled. Collision-master tick prerequisites place sweeps after pose/window evaluation.
 Closing a window, interruption and end-play prevent further damage. A skipped active interval produces no
 catch-up damage, and a timeline rewind does not reopen a window. Attack completion releases the blade session;
 GAS's task restores montage/root-motion state. CMC and GASP assets are not edited.
@@ -45,7 +45,7 @@ calls `ApplyDamage(SourceASC, Hit, Move.Damage, bHeavySwing, Move.BlockChipFract
 source/target authority, team, live state and tuning, applies its GAS effect, clamps health and latches defeat.
 No extra damage adapter component or Blueprint is required.
 No A10 health, tags, damage effects or Core files are added. Both moves snapshot chip tuning from the data
-asset with the rest of the move at activation; non-finite or out-of-range chip settings reject the move.
+asset with the rest of the move at activation. Core alone rejects invalid damage/chip at hit application.
 The operator ruled neutral-block chip at 5%; the default is 0.05 and remains asset-tunable. Core owns its
 matching API default; A10 passes its move value explicitly. M1 implements neither blocking input nor
 opening application/consumption; a Core blocking-tag fixture can exercise the shared chip seam.
@@ -96,7 +96,8 @@ and lead-verified LFS backup. Use the editor-session branch/handback procedure. 
 2. Create the reserved child, duplicate the hidden UEFN mesh, and add mesh-only `dagger_base`/`dagger_tip`
    sockets on the right-hand bone. Begin with a 25 cm blade span along the hand's actual held-blade axis;
    inspect the transform visually. Keep the original UEFN skeleton and GASP ABP. Select the copied hidden
-   mesh on the child and set its visibility-based tick option to Always Tick Pose And Refresh Bones.
+   mesh on the child, set its visibility-based tick option to Always Tick Pose And Refresh Bones, and disable
+   Enable Update Rate Optimizations on that mesh template.
 3. Add one blade component and one Core `UAMEAbilitySystemComponent` to the child template. Assign the
    moveset on the blade component template, not on a placed instance (`EditDefaultsOnly`). Configure the ASC
    `StartupAbilities` with `UAMEEngineerLightAttack` and `UAMEEngineerHeavyAttack`, engineer `TeamId` 0.
@@ -119,6 +120,14 @@ Bound the build with the existing editor script timeout. Bound asset inspection/
 hand back unfinished work instead of leaving an unrecorded dirty session. Save only reserved assets after
 LFS checks, commit named paths on the session branch, record SHA/paths and LFS result, and return the editor
 session handback to A10. Any new API or property needed beyond the audit below needs its own stub/metadata audit.
+
+Misconfiguration diagnostics: `LogAMECombat` emits Warning for missing blade/moveset, incorrect ASC mesh,
+missing blade sockets, invalid trace radius/window, slot/rate/section/root-motion mismatch, hidden mesh tick/URO
+configuration or missing collision master. It includes owner and light/heavy classification. Normal busy,
+Core disabled/defeated, GAS activation/commit and Core damage rejections use Verbose; enable the category
+with `log LogAMECombat Verbose` for these checks. Core remains responsible for damage/chip validation.
+Use owned fixture defaults only to exercise one failure at a time, confirm the stated cause appears and no
+attack starts, then restore the prior default before saving. Runtime diagnostics are not offline-verified.
 
 ## Lead queue A10-M1-02: runtime and operator exchange
 
@@ -161,6 +170,7 @@ editor steps**, not a Python script; there are no unaudited `unreal.*` calls to 
 | Write / API | Audit and editability |
 | --- | --- |
 | Hidden mesh visibility-based tick option | Stub `SkinnedMeshComponent.visibility_based_anim_tick_option` read/write; native `SkinnedMeshComponent.h` UPROPERTY `EditAnywhere`, so template and instance permitted. Request template only. |
+| Hidden mesh URO flag | Stub `enable_update_rate_optimizations` read/write; native SkinnedMeshComponent.h UPROPERTY `EditAnywhere`, so template and instance permitted. Request template false, with the always-refresh tick option. |
 | Blade `Moveset` assignment | New A10 header explicitly `EditDefaultsOnly`; template only. Regenerate stub after build before any Python use. |
 | Moveset light/heavy fields | New A10 headers explicitly `EditAnywhere`; asset editor data, not placed-actor instance writes. |
 | Montage slot, section links, length | Stub `AnimMontage.slot_anim_tracks` editor property is read/write, native `SlotAnimTracks` BlueprintReadOnly and `CompositeSections` plain UPROPERTY; use Montage Editor UI, no direct Python/instance writes. `CompositeSection.next_section_name` is read-only in stub. |

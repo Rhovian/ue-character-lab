@@ -17,34 +17,45 @@ bool UAMEEngineerAttackAbility::CanActivateAbility(const FGameplayAbilitySpecHan
     const FGameplayAbilityActorInfo* ActorInfo, const FGameplayTagContainer* SourceTags,
     const FGameplayTagContainer* TargetTags, FGameplayTagContainer* OptionalRelevantTags) const
 {
+    if (!Super::CanActivateAbility(Handle, ActorInfo, SourceTags, TargetTags, OptionalRelevantTags))
+    {
+        UE_LOG(LogAMECombat, Verbose, TEXT("Attack rejected by GAS activation checks"));
+        return false;
+    }
     const AActor* Avatar = ActorInfo ? ActorInfo->AvatarActor.Get() : nullptr;
     const UAMEBladeTraceComponent* Trace = Avatar ? Avatar->FindComponentByClass<UAMEBladeTraceComponent>() : nullptr;
     // UE 5.8 TryActivateAbility calls CanActivateAbility locally before forwarding a ServerOnly request.
     // Clients have no authoritative game mode/Core state; validation runs again on the server.
-    return Avatar && (!Avatar->HasAuthority()
-        || (Trace && Trace->CanBegin(ActorInfo->AbilitySystemComponent.Get(), bHeavyAttack)))
-        && Super::CanActivateAbility(Handle, ActorInfo, SourceTags, TargetTags, OptionalRelevantTags);
+    if (!Avatar || !Trace)
+    {
+        UE_LOG(LogAMECombat, Warning, TEXT("Attack requires an avatar with AMEBladeTraceComponent"));
+        return false;
+    }
+    return !Avatar->HasAuthority() || Trace->CanBegin(ActorInfo->AbilitySystemComponent.Get(), bHeavyAttack);
 }
 
 void UAMEEngineerAttackAbility::ActivateAbility(const FGameplayAbilitySpecHandle Handle,
     const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo,
     const FGameplayEventData* TriggerEventData)
 {
-    Blade = ActorInfo->AvatarActor->FindComponentByClass<UAMEBladeTraceComponent>();
+    const AActor* Avatar = ActorInfo ? ActorInfo->AvatarActor.Get() : nullptr;
+    Blade = Avatar ? Avatar->FindComponentByClass<UAMEBladeTraceComponent>() : nullptr;
     if (!Blade || !Blade->BeginSwing(this, ActorInfo->AbilitySystemComponent.Get(), bHeavyAttack))
     {
+        UE_LOG(LogAMECombat, Warning, TEXT("Attack activation failed: missing blade/session prerequisites"));
         EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
         return;
     }
     if (!CommitAbility(Handle, ActorInfo, ActivationInfo))
     {
+        UE_LOG(LogAMECombat, Verbose, TEXT("Attack commit rejected by GAS costs/cooldowns"));
         EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
         return;
     }
     // UE 5.8 AbilityTask_PlayMontageAndWait owns playback, cancellation and root-motion-scale restoration.
     // Translation scale zero bounds M1 attacks in place; no new movement/warp implementation.
     UAbilityTask_PlayMontageAndWait* Task = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(
-        this, NAME_None, Blade->GetMove(bHeavyAttack).Montage, 1.f, NAME_None, true, 0.f, 0.f, true);
+        this, NAME_None, Blade->GetSwingMove().Montage, 1.f, NAME_None, true, 0.f, 0.f, true);
     Task->OnCompleted.AddDynamic(this, &UAMEEngineerAttackAbility::Completed);
     Task->OnInterrupted.AddDynamic(this, &UAMEEngineerAttackAbility::Interrupted);
     Task->OnCancelled.AddDynamic(this, &UAMEEngineerAttackAbility::Interrupted);

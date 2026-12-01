@@ -6,15 +6,16 @@
 // Montage-time startup/active gating is project glue; sweeps/dedup remain in ACMCollisionManagerComponent.
 namespace AMECombat
 {
-inline bool ValidWindow(float Startup, float Active, float Recovery, float Length)
+template <typename MoveType>
+inline bool ValidWindow(const MoveType& Move, float Length)
 {
-    return std::isfinite(Startup) && std::isfinite(Active) && std::isfinite(Recovery)
-        && std::isfinite(Length) && Startup >= 0.f && Active > 0.f && Recovery >= 0.f
-        && Length >= Startup + Active + Recovery;
+    return std::isfinite(Length) && Move.StartupSeconds >= 0.f && Move.ActiveSeconds > 0.f
+        && Move.MinimumRecoverySeconds >= 0.f
+        && Length >= Move.StartupSeconds + Move.ActiveSeconds + Move.MinimumRecoverySeconds;
 }
 
 inline bool IsActive(float Position, float Startup, float Active)
 {
-    return std::isfinite(Position) && Position >= Startup && Position < Startup + Active;
+    return Position >= Startup && Position < Startup + Active;
 }
 }

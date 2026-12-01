@@ -40,7 +40,7 @@ struct FAMEAttackMove
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Blade", meta = (ClampMin = "0.1"))
     float TraceRadius = 4.f;
 
-    bool IsValidFor(class USkeletalMeshComponent* Mesh) const;
+    const TCHAR* GetConfigurationError(class USkeletalMeshComponent* Mesh) const;
 };
 
 UCLASS(BlueprintType)
