@@ -132,25 +132,16 @@ Exact requested A20 binary reservations (lead confirms A21 separation and LFS ba
 
 No worker .umap/external-actor edits. Core input/fixture assets and nav level edits need their own lead
 reservations. Lead follows editor-session handback on the frozen package SHA; binaries stay in LFS.
-No Python editor script is supplied. Native fixture APIs use compiled C++ and await the lead build.
-All probe implementation/command code is under !UE_BUILD_SHIPPING, with no reflected test class.
+Asset slot script: `scripts/m1/a20_assets.py`; complete API/property audit and the one manual
+StateTree setup operation are in [m1-assets-api-audit.md](m1-assets-api-audit.md). The lead runs it
+after A10, then Core assets, PIE stopped, and the Drone task CommonBase fix rebuilt. It creates
+missing native tuning/BP, configures Legacy visuals/materials/skill_join attachment and the CDO
+StateTree reference, preserves existing tuning/offsets, and saves only changed/dirty owned tuning/BP.
+It prints the exact successful package list. No Blueprint graph edit, animation asset or level mutation.
+StateTree schema factory/binding/compiler are not exposed; create/configure/compile/save that reserved
+tree once in the UI before running the script. Repeated script runs validate/read it without overwriting.
+All probe implementation/command code remains under !UE_BUILD_SHIPPING, with no reflected test class.
 TimerManager and weak shared-pointer delegates own tick scheduling; world cleanup aborts the probe.
-Manual asset guidance uses prior read-only StateTree header/stub audit at
-/Users/tp/code/ue-character-lab/Intermediate/PythonStub/unreal.py:634982. Any automated replacement
-needs its own post-build API/property/instance-editability audit before execution.
-
-One-time manual asset setup:
-
-1. Create UDroneTuning data asset with the new Navigation fields/defaults. Set Tuning on the child
-   BP class defaults (EditDefaultsOnly), not its placed instance. Do not add another ASC to the BP.
-2. Inherited mesh: /Game/AdvancedCompanionDroneSystem/Mesh/Drone/Legacy/SKM_LegacyDrone with pack
-   materials. Gun: pack SM_LegacySkillGun, visually align and record socket/transform. No coupled
-   ABP_LegacyDrone; static hover is the initial visual review proposal. Animation glue remains editor
-   work if required by operator. Pack assets unchanged; visual swaps do not alter flight logic.
-3. StateTreeComponentSchema actor context ADroneCharacter, one persistent AME Drone Flight task,
-   Drone bound to actor context. Assign via Autonomy SetStateTree in BP Construction Script while
-   logic is not running. Auto start off; native BeginPlay starts authority only. Compile/save the
-   three reserved assets. Missing context logs Error and fails; verify actual server task ticks.
 
 ## Rerunnable native fixture
 
