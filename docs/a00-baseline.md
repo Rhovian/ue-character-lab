@@ -102,10 +102,26 @@ Other pack imports and audits are separate work.
   edited; work through child assets, wrappers and separate input contexts.
 - **Mover.** The Mover plugins stay enabled; removing them is deferred (see `AGENTS.md`).
 
+### Per-package ownership (#11, operator approved)
+
+Agreed table and rules (creator, 2026-11-30):
+
+| Owner | C++ | Content | In `L_Greybox` |
+| --- | --- | --- | --- |
+| Lead (shared core) | `Source/AME/Core` | `/Game/AME/Core`: project game mode, player controller, gameplay tags, shared data | the level file itself |
+| Engineer combat (A10) | `Source/AME/Combat` | `/Game/AME/Engineer`, `/Game/AME/Combat` | combat-zone actors |
+| Enemy (A11) | `Source/AME/Enemy` | `/Game/AME/Enemy` | enemies in the combat zone |
+| Drone (A20, A21) | `Source/AME/Drone` | `/Game/AME/Drone` | drone-course actors |
+| Interactions (A30) | `Source/AME/Interaction` | `/Game/AME/World` | interaction-room actors |
+| World (A40) | ue-forest | ue-forest | — |
+
+- Changes to `Core` go through the lead.
+- GASP assets, GASP's input asset and purchased packs are never edited; use child assets, wrappers and separate input contexts.
+- No two packages save the same `.uasset` or `.umap`.
+
 ### Open (tickets on the [A00 map](https://github.com/Rhovian/ue-character-lab/issues/1))
 
 - Timing and scope of the deferred full co-op proof.
-- Ownership of code, content and level zones per package.
 
 The project C++ module (`AME`) is available for the drone pawn and project-owned GAS/ACF glue. ACF and
 GameplayAbilities are explicitly enabled; gameplay wiring remains future work.
