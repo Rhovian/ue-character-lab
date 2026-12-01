@@ -21,16 +21,6 @@ struct FAMEAttackMove
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Attack", meta = (ClampMin = "0", ClampMax = "1"))
     float BlockChipFraction = 0.05f;
 
-    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Attack", meta = (ClampMin = "0"))
-    float StartupSeconds = 0.15f;
-
-    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Attack", meta = (ClampMin = "0.001"))
-    float ActiveSeconds = 0.12f;
-
-    // Montage remainder is recovery; this minimum rejects a montage trimmed too short.
-    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Attack", meta = (ClampMin = "0"))
-    float MinimumRecoverySeconds = 0.3f;
-
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Blade")
     FName BladeStart = TEXT("dagger_base");
 

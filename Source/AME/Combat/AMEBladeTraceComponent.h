@@ -7,6 +7,8 @@
 
 class UAbilitySystemComponent;
 class UGameplayAbility;
+class UAnimSequenceBase;
+class USkeletalMeshComponent;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogAMECombat, Log, All);
 
@@ -30,8 +32,6 @@ public:
 protected:
     virtual void BeginPlay() override;
     virtual void EndPlay(const EEndPlayReason::Type Reason) override;
-    virtual void TickComponent(float DeltaTime, ELevelTick TickType,
-        FActorComponentTickFunction* ThisTickFunction) override;
 
 private:
     UPROPERTY(Transient)
@@ -41,12 +41,14 @@ private:
     UPROPERTY(Transient)
     FAMEAttackMove Move;
     bool bHeavySwing = false;
-    bool bWindowOpened = false;
-    bool bWindowClosed = false;
 
     const FAMEAttackMove& GetMove(bool bHeavy) const;
     const TCHAR* GetConfigurationError(UAbilitySystemComponent* ASC, bool bHeavy) const;
-    bool IsInActiveWindow() const;
+    friend class UAMEBladeWindowNotifyState;
+    bool MatchesNotify(USkeletalMeshComponent* Mesh, UAnimSequenceBase* Animation) const;
+    bool IsSwingPlaying() const;
+    void BeginBladeWindow(USkeletalMeshComponent* Mesh, UAnimSequenceBase* Animation);
+    void EndBladeWindow(USkeletalMeshComponent* Mesh, UAnimSequenceBase* Animation);
     void CloseWindow();
     UFUNCTION()
     void HandleBladeHit(const FHitResult& Hit);

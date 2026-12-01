@@ -1,11 +1,10 @@
 #include "AMEBladeTraceComponent.h"
 
-#include "AMEAttackWindow.h"
 #include "Core/AMEGameplayLibrary.h"
 #include "ACMCollisionsMasterComponent.h"
 #include "AbilitySystemComponent.h"
 #include "Abilities/GameplayAbility.h"
-#include "Animation/AnimInstance.h"
+#include "Animation/AnimMontage.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
@@ -20,8 +19,6 @@ const FName BladeTraceName(TEXT("AME_M1_Blade"));
 
 UAMEBladeTraceComponent::UAMEBladeTraceComponent()
 {
-    PrimaryComponentTick.bCanEverTick = true;
-    PrimaryComponentTick.bStartWithTickEnabled = false;
     bAutoApplyDamage = false;
     bAllowMultipleHitsPerSwing = false;
     bIgnoreOwner = true;
@@ -38,6 +35,13 @@ void UAMEBladeTraceComponent::BeginPlay()
     {
         SetupCollisionManager(Character->GetMesh(), { ECC_Pawn });
         SetActorOwner(GetOwner());
+        const AGameModeBase* GameMode = GetWorld() ? GetWorld()->GetAuthGameMode() : nullptr;
+        if (UACMCollisionsMasterComponent* Master = GameMode
+            ? GameMode->FindComponentByClass<UACMCollisionsMasterComponent>() : nullptr)
+        {
+            // UE 5.8 mesh pose completion dispatches queued notifies before the master's sweeps.
+            Master->AddTickPrerequisiteComponent(Character->GetMesh());
+        }
     }
     OnCollisionDetected.AddDynamic(this, &UAMEBladeTraceComponent::HandleBladeHit);
 }
@@ -99,51 +103,49 @@ bool UAMEBladeTraceComponent::BeginSwing(UGameplayAbility* Ability, UAbilitySyst
     SourceASC = ASC;
     Move = GetMove(bHeavy);
     bHeavySwing = bHeavy;
-    bWindowOpened = false;
-    bWindowClosed = false;
     // ACF 4.6 UpdateCollisions/StopSingleTrace already owns per-trace per-swing deduplication.
-    // Use exactly one trace per exchange, and never reopen it on a timeline rewind.
+    // Exactly one montage notify state owns this trace window; no per-frame restarts.
     FTraceInfo Trace;
     Trace.StartSocket = Move.BladeStart;
     Trace.EndSocket = Move.BladeEnd;
     Trace.Radius = Move.TraceRadius;
     SetTraceConfig(BladeTraceName, Trace);
-    // The lead's collision master must evaluate current pose and window state before tracing.
-    USkeletalMeshComponent* Mesh = CastChecked<ACharacter>(GetOwner())->GetMesh();
-    AddTickPrerequisiteComponent(Mesh);
-    UACMCollisionsMasterComponent* Master = GetWorld()->GetAuthGameMode()
-        ->FindComponentByClass<UACMCollisionsMasterComponent>();
-    Master->AddTickPrerequisiteComponent(this);
-    SetComponentTickEnabled(true);
     return true;
 }
 
-bool UAMEBladeTraceComponent::IsInActiveWindow() const
+bool UAMEBladeTraceComponent::MatchesNotify(USkeletalMeshComponent* Mesh, UAnimSequenceBase* Animation) const
 {
-    if (!GetOwner()->HasAuthority() || !SwingAbility || !SourceASC || bWindowClosed
+    const ACharacter* Character = Cast<ACharacter>(GetOwner());
+    return Character && Character->HasAuthority() && Mesh == Character->GetMesh()
+        && SwingAbility && Animation == Move.Montage.Get();
+}
+
+bool UAMEBladeTraceComponent::IsSwingPlaying() const
+{
+    if (!GetOwner() || !GetOwner()->HasAuthority() || !SwingAbility || !SourceASC
         || SourceASC->GetAnimatingAbility() != SwingAbility || SourceASC->GetCurrentMontage() != Move.Montage)
     {
         return false;
     }
-    UAnimInstance* Anim = CastChecked<ACharacter>(GetOwner())->GetMesh()->GetAnimInstance();
-    return Anim && !Anim->Montage_GetIsStopped(Move.Montage)
-        && AMECombat::IsActive(Anim->Montage_GetPosition(Move.Montage), Move.StartupSeconds, Move.ActiveSeconds);
+    return true;
 }
 
-void UAMEBladeTraceComponent::TickComponent(float DeltaTime, ELevelTick TickType,
-    FActorComponentTickFunction* ThisTickFunction)
+void UAMEBladeTraceComponent::BeginBladeWindow(USkeletalMeshComponent* Mesh, UAnimSequenceBase* Animation)
 {
-    Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
-    if (IsInActiveWindow())
+    if (MatchesNotify(Mesh, Animation) && IsSwingPlaying())
     {
-        if (!bWindowOpened)
-        {
-            bWindowOpened = true;
-            StartSingleTrace(BladeTraceName);
-        }
+        // UE 5.8 AnimInstance::TriggerAnimNotifies begins each queued state once, including
+        // intervals crossed within one update. ACF retains its per-swing ignore/crossframe state.
+        UE_LOG(LogAMECombat, Verbose, TEXT("Blade notify begin: %s"), *GetNameSafe(GetOwner()));
+        StartSingleTrace(BladeTraceName);
     }
-    else if (bWindowOpened && !bWindowClosed)
+}
+
+void UAMEBladeTraceComponent::EndBladeWindow(USkeletalMeshComponent* Mesh, UAnimSequenceBase* Animation)
+{
+    if (MatchesNotify(Mesh, Animation))
     {
+        UE_LOG(LogAMECombat, Verbose, TEXT("Blade notify end: %s"), *GetNameSafe(GetOwner()));
         CloseWindow();
     }
 }
@@ -151,7 +153,7 @@ void UAMEBladeTraceComponent::TickComponent(float DeltaTime, ELevelTick TickType
 void UAMEBladeTraceComponent::HandleBladeHit(const FHitResult& Hit)
 {
     // ACF ignores the owner; Core owns target/team/live-state and damage/chip validation.
-    if (IsInActiveWindow()
+    if (IsSwingPlaying() && IsTraceActive(BladeTraceName)
         && !UAMEGameplayLibrary::ApplyDamage(SourceASC, Hit, Move.Damage, bHeavySwing, Move.BlockChipFraction))
     {
         UE_LOG(LogAMECombat, Verbose, TEXT("Blade hit rejected by Core damage eligibility/tuning: %s"),
@@ -161,7 +163,6 @@ void UAMEBladeTraceComponent::HandleBladeHit(const FHitResult& Hit)
 
 void UAMEBladeTraceComponent::CloseWindow()
 {
-    bWindowClosed = true;
     StopSingleTrace(BladeTraceName);
 }
 
@@ -174,7 +175,6 @@ void UAMEBladeTraceComponent::FinishSwing(UGameplayAbility* Ability)
     CloseWindow();
     SwingAbility = nullptr;
     SourceASC = nullptr;
-    SetComponentTickEnabled(false);
 }
 
 void UAMEBladeTraceComponent::EndPlay(const EEndPlayReason::Type Reason)

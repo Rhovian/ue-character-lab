@@ -1,6 +1,6 @@
 #include "AMEEngineerMoveset.h"
 
-#include "AMEAttackWindow.h"
+#include "AMEBladeWindowNotifyState.h"
 #include "Animation/AnimMontage.h"
 #include "Components/SkeletalMeshComponent.h"
 
@@ -12,7 +12,6 @@ const TCHAR* FAMEAttackMove::GetConfigurationError(USkeletalMeshComponent* Mesh)
     if (!FMath::IsFinite(TraceRadius) || TraceRadius <= 0.f) return TEXT("Blade radius must be finite and positive");
     if (!Mesh->DoesSocketExist(BladeStart)) return TEXT("Blade start socket missing on hidden mannequin");
     if (!Mesh->DoesSocketExist(BladeEnd)) return TEXT("Blade end socket missing on hidden mannequin");
-    if (!AMECombat::ValidWindow(*this, Montage->GetPlayLength())) return TEXT("Invalid startup/active/recovery or montage too short");
     if (Montage->SlotAnimTracks.Num() != 1 || Montage->SlotAnimTracks[0].SlotName != TEXT("DefaultSlot"))
         return TEXT("Attack montage must have exactly one DefaultSlot track");
     if (!FMath::IsNearlyEqual(Montage->RateScale, 1.f)) return TEXT("Attack montage RateScale must be 1");
@@ -22,5 +21,21 @@ const TCHAR* FAMEAttackMove::GetConfigurationError(USkeletalMeshComponent* Mesh)
     {
         if (!Section.NextSectionName.IsNone()) return TEXT("M1 montage sections must not link/loop");
     }
+    int32 Windows = 0;
+    for (const FAnimNotifyEvent& Event : Montage->Notifies)
+    {
+        if (Event.NotifyStateClass && Event.NotifyStateClass->IsA<UAMEBladeWindowNotifyState>())
+        {
+            ++Windows;
+            if (Event.MontageTickType != EMontageNotifyTickType::Queued || !Event.bTriggerOnDedicatedServer
+                || Event.bTriggerOnFollower || Event.NotifyTriggerChance != 1.f
+                || Event.NotifyFilterType != ENotifyFilterType::NoFiltering || Event.bCanBeFilteredViaRequest)
+                return TEXT("Blade window must be queued, unfiltered, chance 1, server-enabled, follower-disabled");
+            if (Event.GetDuration() <= 0.f || Event.GetTriggerTime() < 0.f
+                || Event.GetEndTriggerTime() >= Montage->GetPlayLength())
+                return TEXT("Blade notify needs positive duration and recovery before montage end");
+        }
+    }
+    if (Windows != 1) return TEXT("M1 montage requires exactly one AME Blade Live Window notify state");
     return nullptr;
 }

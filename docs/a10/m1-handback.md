@@ -12,23 +12,31 @@ activation; server termination policy prevents client-side cancellation of attac
 revalidates setup and `CanAttack`. A single blade component serializes light/heavy until completion or
 interruption. Each activation commits GAS costs/cooldowns, if configured, before starting playback.
 
-`UAMEEngineerMoveset` holds each move's montage, damage, startup, active duration, minimum recovery,
-blade sockets, sweep radius and outgoing block chip fraction (default 0.05). Montage time defines a half-open
-active interval, `[startup, startup + active)`.
-The montage's remainder is recovery and must meet the configured minimum. M1 accepts one linear,
-unit-rate `DefaultSlot` montage with root motion disabled. This is a proposed in-place placeholder default;
-bounded movement/warping needs a later implementation and runtime evidence before enabling root motion.
-There are no chains, buffering, defense, openings, dodge, lock-on or finisher rules in this milestone.
+`UAMEEngineerMoveset` holds each move's montage, damage, blade sockets, sweep radius and outgoing block
+chip fraction (default 0.05). Startup, blade-live interval and recovery are authored on the montage:
+`UAMEBladeWindowNotifyState` (editor name **AME Blade Live Window**) starts/stops the ACF trace through
+`NotifyBegin` / `NotifyEnd`. Montage tail after that state is recovery until GAS completion. There are no
+startup/active/minimum-recovery fields, sampled timing helper, component tick or two-bool window state machine.
+M1 accepts one linear, unit-rate `DefaultSlot` montage with root motion disabled. Bounded movement/warping
+needs a later implementation and runtime evidence before enabling root motion. There are no chains,
+buffering, defense, openings, dodge, lock-on or finisher rules in this milestone.
 
-`UAMEBladeTraceComponent` reuses ACF 4.6 `UACMCollisionManagerComponent` sweeps and its per-trace per-swing
-ignore list. It sets one trace, disables ACF auto-damage even when inherited Blueprint defaults request it,
-and forwards only authority-observed active-window hits to Core via `UAMEGameplayLibrary::ApplyDamage`.
-It traces Pawn object types.
-The hidden `ACharacter::GetMesh()` must be the ASC actor-info skeletal mesh, have valid blade sockets and
-always refresh its pose/bones with update-rate optimization disabled. Collision-master tick prerequisites place sweeps after pose/window evaluation.
-Closing a window, interruption and end-play prevent further damage. A skipped active interval produces no
-catch-up damage, and a timeline rewind does not reopen a window. Attack completion releases the blade session;
-GAS's task restores montage/root-motion state. CMC and GASP assets are not edited.
+`UAMEBladeTraceComponent` reuses ACF 4.6 blade sweeps and its per-trace per-swing ignore list. It disables
+ACF auto-damage even when inherited Blueprint defaults request it, and forwards authority-observed live
+trace hits to Core. Native notify callbacks accept only the authoritative hidden mannequin and the captured
+active GAS montage; visual-copy, preview, client and unrelated animation callbacks cannot start gameplay
+traces. Ability completion/interruption and end-play also stop traces, even if a notify end is missed.
+
+The montage must contain exactly one directly authored native blade window, with queued dispatch, chance 1,
+no LOD/request filtering, dedicated-server triggering enabled and follower triggering disabled. This uses
+UE's queued notify lifecycle for crossed intervals instead of sampling the current montage position. The
+collision master waits for the hidden mesh tick so queued callbacks and refreshed sockets precede sweeps.
+UE queues an interval crossed inside one update and starts its state; a notify-end callback retires it on a
+subsequent notify update. Frame-rate quantization and refreshed-pose sweeps are therefore part of the lead's
+hitch test, not an offline claim of continuous collision coverage. ACF's first sweep remains a current-pose
+sweep; it cannot reconstruct unsampled intermediate blade poses. No project catch-up damage is synthesized.
+The hidden mesh must always refresh bones and disable update-rate optimization. CMC, GASP assets and ABP
+remain intact; GAS task completion restores montage/root-motion state.
 
 ## Core dependency: final API confirmed, merge/build pending
 
@@ -40,8 +48,7 @@ static bool ApplyDamage(UAbilitySystemComponent* SourceASC, const FHitResult& Hi
     float RawDamage, bool bHeavy, float BlockChipFraction);
 ```
 
-The blade component calls `CanAttack` on authority before attack activation and each valid trace hit, then
-calls `ApplyDamage(SourceASC, Hit, Move.Damage, bHeavySwing, Move.BlockChipFraction)`. Core validates
+The blade component calls `CanAttack` on authority before attack activation; each live trace hit calls `ApplyDamage(SourceASC, Hit, Move.Damage, bHeavySwing, Move.BlockChipFraction)`. Core validates
 source/target authority, team, live state and tuning, applies its GAS effect, clamps health and latches defeat.
 No extra damage adapter component or Blueprint is required.
 No A10 health, tags, damage effects or Core files are added. Both moves snapshot chip tuning from the data
@@ -103,12 +110,12 @@ and lead-verified LFS backup. Use the editor-session branch/handback procedure. 
    `StartupAbilities` with `UAMEEngineerLightAttack` and `UAMEEngineerHeavyAttack`, engineer `TeamId` 0.
    Core initializes actor info and grants on authority; `AAMEGameMode` hosts the collision master.
    Keep Mechanic Girl as the visual copy. Do not adopt an ACF character/movement/damage handler.
-4. Author two readable, skeleton-compatible in-place montages. Use one `DefaultSlot`, rate scale 1, no
-   section links/loops, no root motion, and no notify which starts a separate trace/damage path. Set light
-   damage/startup/active/minimum recovery to 20 / 0.15 / 0.12 / 0.30; heavy to 40 / 0.30 / 0.18 / 0.50.
-   Set both moves' block chip fractions to 0.05 (operator ruling); existing assets must be updated explicitly.
-   The actual montage remainder is recovery. Ensure blend-out starts after the active window ends.
-   These timings/damage are provisional operator-tuning values, not accepted balance.
+4. Author two readable, skeleton-compatible in-place montages using one `DefaultSlot`, rate scale 1, no
+   section links/loops and no root motion. Add exactly one **AME Blade Live Window** state directly to each
+   montage's notify track **BladeLive**, as specified below. Do not add ACF collision notifies or another
+   damage/trace path. Damage is light 20 / heavy 40; both move chip fractions are 0.05 (operator ruling).
+   Startup/recovery are adjusted by moving/resizing the notify or editing montage length, never data timings.
+   Ensure blend-out starts after the blade window. Existing assets need explicit notify/chip updates.
 5. Core routes the separate input context to the same GAS classes for keyboard/mouse and gamepad. Propose
    left/right mouse and gamepad X/Y as M1-only defaults; resolve existing GASP conflicts in Core before use.
    The AI fixture calls the same ASC activation functions without a player input path.
@@ -116,13 +123,29 @@ and lead-verified LFS backup. Use the editor-session branch/handback procedure. 
    use Core's defeat event/tag, and instrument event counts without introducing another health model. Do not author A11 AI.
    Capture default/property exports and actual animation source paths, mesh/socket transforms and input bindings.
 
+Exact M1 notify authoring requests (seconds, montage-local time, unit playback rate):
+
+| Reserved montage | Notify class / track | Begin | End (duration) | Initial montage length / recovery tail |
+| --- | --- | --- | --- | --- |
+| `/Game/AME/Combat/Animation/AM_Engineer_Light_M1` | `/Script/AME.AMEBladeWindowNotifyState` / `BladeLive` | 0.15 | 0.27 (0.12) | 0.57 / 0.30 |
+| `/Game/AME/Combat/Animation/AM_Engineer_Heavy_M1` | `/Script/AME.AMEBladeWindowNotifyState` / `BladeLive` | 0.30 | 0.48 (0.18) | 0.98 / 0.50 |
+
+Use Montage Tick Type **Queued**, Notify Trigger Chance **1.0**, Notify Filter Type **No Filtering**,
+Can Be Filtered Via Request **false**, Trigger On Dedicated Server **true**, Trigger On Follower **false**.
+Use trigger weight threshold 0.00001 and ensure the montage is visibly weighted by the active interval.
+These placements/recovery lengths are initial feel proposals; only the 5% chip value is operator-ruled.
+Record actual notify start/end offsets, track, class, filter flags and montage blend/length in properties.json.
+Changing a notify's position/duration changes startup/active/recovery without recompiling. No notify Blueprint
+asset is needed; save only the two reserved montage .uassets and other already reserved owned assets.
+
 Bound the build with the existing editor script timeout. Bound asset inspection/authoring to 30 minutes;
 hand back unfinished work instead of leaving an unrecorded dirty session. Save only reserved assets after
 LFS checks, commit named paths on the session branch, record SHA/paths and LFS result, and return the editor
 session handback to A10. Any new API or property needed beyond the audit below needs its own stub/metadata audit.
 
 Misconfiguration diagnostics: `LogAMECombat` emits Warning for missing blade/moveset, incorrect ASC mesh,
-missing blade sockets, invalid trace radius/window, slot/rate/section/root-motion mismatch, hidden mesh tick/URO
+missing blade sockets, invalid trace radius/notify placement or flags, slot/rate/section/root-motion mismatch,
+hidden mesh tick/URO
 configuration or missing collision master. It includes owner and light/heavy classification. Normal busy,
 Core disabled/defeated, GAS activation/commit and Core damage rejections use Verbose; enable the category
 with `log LogAMECombat Verbose` for these checks. Core remains responsible for damage/chip validation.
@@ -140,6 +163,17 @@ an observer if available; record exact process/net roles. Limit each run to two 
 2. Move a target into the blade during startup, active and recovery in separate exchanges. Only the active
    window damages. Hold the blade through the same target for multiple active frames: one health decrease.
    Swing again after recovery: one more decrease. Sweep two eligible targets: each can take one hit.
+   With LogAMECombat Verbose, verify one Blade notify begin and one end per uninterrupted swing; start must
+   not repeat every active frame. Verify observer/Mechanic Girl copies do not produce authoritative begins.
+   Hitch regression: use PIE frame stepping with a recorded authority advance from light 0.14 to 0.34 and
+   heavy 0.29 to 0.49, with a target overlapping the final refreshed blade pose. Both cross the live interval while
+   the montage remains active. Alternatively cap authority at `t.MaxFPS 2` before activating each move and
+   capture a first update spanning the notify interval but ending before montage completion; reset `t.MaxFPS 0`
+   afterward. If the actual delta completes the whole montage, record that case separately and repeat with a
+   shorter cap interval. Record actual delta/positions, begin/end log order and one health decrease; recovery
+   updates must stop the trace and do no further damage. This is a requested lead-run check, not a passed test.
+   A moving blade's entirely unsampled path is a separate low-frame-rate collision limitation; report it rather
+   than claiming notify delivery reconstructs the animation between poses.
 3. From health 100: five light exchanges or three heavy exchanges defeat once (assuming Core clamps at zero).
    Damage after defeat produces no second defeat. Record server health/defeat event counts and observer
    replicated health/State.Defeated.
@@ -177,6 +211,7 @@ editor steps**, not a Python script; there are no unaudited `unreal.*` calls to 
 | Montage rate | Inherited `AnimationAsset.rate_scale` editor property read/write; use asset defaults, not instance edits. |
 | Root-motion setting | Stub `AnimSequence.enable_root_motion` editor property read/write, native `AnimSequence.h` asset setting. Use only owned duplicates/new assets; never disable it in a purchased/GASP source. M1 rejects a montage whose segments report root motion. |
 | Blade sockets | Stub `SkeletalMeshSocket.socket_name` and `bone_name` are read-only. Use Skeletal Mesh Editor mesh-only socket authoring on the reserved copy; no Python direct writes and no shared skeleton save. Relative transforms are editor properties. |
+| Blade notify callbacks / event settings | UE 5.8 AnimNotifyState.h exposes the EventReference overloads used by the native class. AnimTypes.h declares MontageTickType, chance/filter/request/server/follower settings EditAnywhere/BlueprintReadWrite; the local stub lists corresponding AnimNotifyEvent properties read/write. Author times/duration and track in Montage Editor UI; no direct Duration property write or placed-instance edit. Regenerate stub after building the new native class before any Python use. |
 | ACF trace setup | Source/public header exposes `SetupCollisionManager`, `SetTraceConfig`, `StartSingleTrace`, `StopSingleTrace`; source `UpdateCollisions` owns dedup and `bAutoApplyDamage` gates TakeDamage. C++ uses these calls and protected flags; no Python property mutation is requested. |
 | GAS activation/playback | Local UE 5.8 `AbilitySystemComponent_Abilities.cpp` TryActivateAbility checks locally before server forwarding; authoritative recheck retained. `AbilityTask_PlayMontageAndWait.h` signature/delegates audited. It supplies montage replication/cancellation through ASC; runtime observer proof remains required. |
 | Core ASC, input and training target state | Final API is agreed at Core c19cb91; native declarations/stub are not present on A10's base. Audit Core's final property metadata and regenerate the stub after build before authoring those defaults. Do not guess instance health writes. |
