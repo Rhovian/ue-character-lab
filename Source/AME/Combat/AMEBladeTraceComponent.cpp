@@ -1,6 +1,6 @@
 #include "AMEBladeTraceComponent.h"
 
-#include "Core/AMEGameplayLibrary.h"
+#include "../Core/AMEGameplayLibrary.h"
 #include "ACMCollisionsMasterComponent.h"
 #include "AbilitySystemComponent.h"
 #include "Abilities/GameplayAbility.h"
