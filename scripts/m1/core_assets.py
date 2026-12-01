@@ -5,6 +5,7 @@ Creates/updates only the nine reserved Core assets and L_Greybox's game-mode ove
 API/property audit and the remaining runtime hookup: docs/core/m1-assets-audit.md.
 """
 import json
+import struct
 
 import unreal
 
@@ -21,6 +22,8 @@ ENGINEER = "/Game/AME/Engineer/BP_Engineer_CMC"
 COMBAT = "/Game/AME/Engineer/Input/"
 SANDBOX_PC = "/Game/Blueprints/PC_Sandbox.PC_Sandbox_C"
 SANDBOX_INPUT = "/Game/Input/IMC_Sandbox"
+# UE 5.8 InputModifiers.h: LowerThreshold is float. Match its binary32 readback before Python equality.
+STICK_DEAD_ZONE = struct.unpack("<f", struct.pack("<f", .2))[0]
 
 
 def require(condition, message):
@@ -176,7 +179,7 @@ def make_input(edit):
 
     def deadzone(context):
         return mod(context, "DeadZone", unreal.InputModifierDeadZone,
-                   lower_threshold=.2, upper_threshold=1., type=unreal.DeadZoneType.RADIAL)
+                   lower_threshold=STICK_DEAD_ZONE, upper_threshold=1., type=unreal.DeadZoneType.RADIAL)
 
     def row(action, binding, modifiers=()):
         return unreal.EnhancedActionKeyMapping(action=actions[action], key=key(binding), modifiers=list(modifiers))
