@@ -58,11 +58,16 @@ return/failure; it owns the special engineer-defeat path. Bindings and camera fe
 
 CMC Flying, radius/half-height 25 cm, speed 500 cm/s, acceleration 800 cm/s², braking 1000 cm/s².
 FollowOffset defaults to (-250,100,0) cm; its yaw-relative XY point is projected to the ground navmesh.
-GroundHeight=150 cm supplies autonomous altitude. Intermediate corners carry configured speed; only the final waypoint uses the stopping ramp.
+GroundHeight=150 cm supplies autonomous altitude. Intermediate corners carry configured speed; the ground-height entry leg and final waypoint brake for capture/arrival.
 Reposition Z is a projection hint, not a request
 for arbitrary autonomous altitude. NavigationDestination replicates the projected endpoint + height;
 CommandDestination is the requested follow/reposition point. Arrival is within Tolerance=35 cm of
-the raised endpoint. Intermediate WaypointTolerance=10 cm retains corners until actually reached.
+the raised endpoint. WaypointTolerance=10 cm supplies close-capture fallback and the height-sample lookahead minimum;
+it is not an enlarged corner-cutting radius. Intermediate corners also advance after passage beyond
+the incoming segment's endpoint plane (XY for ground corners), independent of sample speed or
+missing the small sphere. First-entry passage uses full 3D so XY overshoot cannot skip altitude
+settling. Zero-length duplicate corners skip; the final point is never consumed by capture/passage.
+A local shared path owns the native point array throughout each cursor iteration.
 
 ProjectionExtent=(75,75,500) cm bounds goal projection and horizontal start snapping. Start-only
 vertical depth is max(ProjectionExtent.Z, CommandRange + GroundHeight), so an otherwise in-range
@@ -153,7 +158,7 @@ L_Greybox PIE authority console only; Core controller/HUD, live engineer, no reg
 reserved assets and built engineer navmesh. Use a clear single-floor zone: 400 cm to engineer's +Y
 and a straight +X lane. The probe chooses travel max(500,4*Tolerance), capped at CommandRange/4;
 it rejects a range too small for the tuned arrival tolerance and air blocker. No elevated nav
-surface may lie within the invalid-goal projection area. Keep tuning fixed during one run;
+surface may lie within the invalid-goal projection area. Use the separate corners setup below for the detour probe. Keep tuning fixed during one run;
 retune between runs. It reads current Tolerance and derives automated timing from BlockedSeconds,
 speed, acceleration and braking. START logs check/deadline; configurations needing >300 s reject.
 Follow/direct keep a separate 60 s operator observation window, not a gameplay tuning copy.
@@ -179,9 +184,24 @@ empty failure text) and recovery-arrival PASS within the printed deadline/tuned 
 marked unable to affect navigation, midway at the raised endpoint height. Ground path stays valid.
 Require flight-obstruction-bound PASS with FlightObstructed/zero velocity by the printed check
 time. Inspect hit/telemetry timestamps to prove BlockedSeconds from actual collision stop.
+The invisible blocker uses ECR_Block and also blocks the engineer (default width 10 m), until
+its printed check time or abort cleanup. Keep the engineer out of the probe lane while it runs.
 The probe then removes only its blocker, issues a fresh command and requires cleared failure/text
 and recovery-arrival PASS. This specifically exercises stall-to-FlightObstructed wiring. It is not
 a nav-detour test; use manual course cases below for that guarantee. Preserve all failed results.
+
+`ame.DroneM1 corners`: targeted R1 check on an actual detour. With default tuning, lead places the
+normally grounded engineer at XY=(3300,-400) in PIE, so the probe starts near (3300,0) and commands
++500 X across the d40 trunk at (3500,0). Build nav for this course first. Keep the engineer stationary
+and don't save the PIE setup. Other tuning uses the printed/chosen travel, so position the lane to
+cross a known trunk accordingly. It refuses paths with fewer than three points; require
+corner-route-nontrivial PASS and corner-route-arrival PASS by the printed deadline. Point count
+alone is not proof of turn geometry: retain the actual route/corner positions and verify the path
+turns around the trunk. `corner-pass` logs include index, location, corner and distance; require
+ascending intermediate indices (>=1), especially a passed point outside WaypointTolerance, then
+final Hold within Tolerance. No persistent orbit, rising stalled timer without hits or false
+FlightObstructed in an otherwise clear route. Repeat the d40/spacing200 band and then d60/d80.
+This probe creates no obstacle or saved actor beyond its transient drone. No local run is claimed.
 
 `ame.DroneM1 direct`: enters through Core for device/camera/return checks. Timeout destroys its
 drone, exercising Core loss handling. No hand-back to a defeated engineer is allowed by the current
@@ -193,7 +213,9 @@ actor or saved level mutation. Duplicate probes/registered drones refuse. Run ca
 
 60-second bound per manual case; preserve logs on failure and stop PIE between groups.
 
-1. Follow/reposition around existing d40/60/80 cm trunks at 200/350/500 cm spacing and around a
+1. Run the targeted corners probe above first. Corner passage must not skip a before-plane point
+   or complete the final waypoint, and the 10 cm capture/lookahead tuning must stay small. Ground-
+   height entry must settle before ordinary corner carry speed. Then follow/reposition around existing d40/60/80 cm trunks at 200/350/500 cm spacing and around a
    ground obstacle whose direct line is blocked but nav route is connected. Require observable
    detour waypoints, no straight-line cutoff through the obstacle, reachable arrival within 35 cm
    of NavigationDestination, Follow retaining its mode and Reposition entering Hold. Judge spacing,
@@ -250,8 +272,9 @@ The existing single tests/test_drone_flight.py test compiles the production poli
 timeouts/diagnostics. It covers range/zero, yaw offset, moving-target progress, arrival/stall boundaries,
 raised route points, intermediate/final cursor retention, direct/autonomous ASC eligibility,
 failed route-query vs degraded height-sample classification, deep start return, corner carry speed and
-bounded backward progress, explicit DirectEntry vs retained Direct, and continuous Follow retry
-versus one-shot stop at interval boundaries. Existing cases were extended rather than duplicated. Removed
+bounded backward progress, explicit DirectEntry vs retained Direct, continuous Follow retry
+versus one-shot stop, interval minimums even for nonpositive runtime tuning, sparse two-turn corner
+passage, final-point retention and full start-projection envelope. Existing cases were extended rather than duplicated. Removed
 obsolete raw follow-vs-reposition target-selection scaffolding now replaced by nav waypoints. No second
 harness/workflow test added; shared helper consolidation remains a separate lead-approved follow-up.
 The offline gate does not execute NavigationSystem, UHT, CMC, GAS replication or the native PIE fixture.

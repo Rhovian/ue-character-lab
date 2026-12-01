@@ -47,6 +47,7 @@ public:
     virtual bool RequestReposition(AController* Requester, FVector Destination) override;
     // Autonomous steering is exclusively driven by the Drone StateTree task.
     void AdvanceAutonomy(float DeltaSeconds);
+    int32 GetRoutePointCount() const;
     // Core calls locally on the possessed drone; stock CMC transports predicted movement.
     UFUNCTION(BlueprintCallable, Category="Drone")
     virtual void FlightInput(FVector WorldInput) override;
@@ -89,6 +90,7 @@ private:
     UPROPERTY(Transient)
     TObjectPtr<UNavigationPath> GroundRoute;
     FVector PlannedGoal = FVector::ZeroVector;
+    FVector RouteStartLocation = FVector::ZeroVector;
     int32 NextWaypoint = 0;
     float RouteAge = 0;
     UFUNCTION()

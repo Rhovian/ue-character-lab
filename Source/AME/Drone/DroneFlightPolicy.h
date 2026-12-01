@@ -32,18 +32,30 @@ inline Point AboveGround(Point Ground, double Height)
 {
     return {Ground.X, Ground.Y, Ground.Z + Height};
 }
-// NavigationSystem supplies the path. Cursor progression is independent of engine
-// types so corner retention/final arrival can be exercised by the offline gate.
-inline bool AdvanceWaypoint(int Index, int Count, double Length, double Tolerance)
+// UE 5.8 PathFollowingComponent.cpp HasReachedCurrentTarget also accepts passage
+// beyond the incoming segment. We cannot use that AIController-owned follower while
+// sharing direct possession; keep this geometric decision in the offline gate.
+inline bool AdvanceWaypoint(int Index, int Count, Point Location, Point SegmentStart, Point Corner, double Tolerance)
 {
-    return Index + 1 < Count && Length <= Tolerance;
+    if (Index + 1 >= Count) return false; // Final point still requires braking/arrival.
+    if (Distance(Location, Corner) <= Tolerance) return true;
+    const double X = Corner.X - SegmentStart.X, Y = Corner.Y - SegmentStart.Y;
+    const double Z = Corner.Z - SegmentStart.Z;
+    if (Index == 0) // Capture the ground-height entry leg in 3D before following ground corners.
+        return X*X + Y*Y + Z*Z < 1e-8
+            || (Location.X - Corner.X)*X + (Location.Y - Corner.Y)*Y + (Location.Z - Corner.Z)*Z > 0;
+    if (X*X + Y*Y > 1e-8)
+        return (Location.X - Corner.X)*X + (Location.Y - Corner.Y)*Y > 0;
+    return std::abs(Z) < 1e-8 || (Location.Z - Corner.Z)*Z > 0;
 }
 enum class RouteIntent { Follow, Reposition };
-enum class RouteRecovery { Stop, Wait, Replan };
-inline RouteRecovery RecoveryFor(RouteIntent Intent, double WaitingSeconds, double Interval)
+inline bool IsTerminal(RouteIntent Intent)
 {
-    if (Intent == RouteIntent::Reposition) return RouteRecovery::Stop;
-    return WaitingSeconds >= Interval ? RouteRecovery::Replan : RouteRecovery::Wait;
+    return Intent == RouteIntent::Reposition;
+}
+inline bool ShouldReplan(double WaitingSeconds, double Interval)
+{
+    return WaitingSeconds >= std::max(0.1, Interval);
 }
 enum class ProjectionUse { Route, HeightSample };
 enum class ProjectionAction { UseSurface, KeepCorner, FailRoute };
@@ -60,9 +72,11 @@ inline bool InRange(double Length, double Range)
 {
     return std::isfinite(Length) && Length >= 0 && Length <= Range;
 }
-inline double RouteSpeed(bool Final, double Length, double Tolerance, double Braking, double Maximum)
+enum class WaypointRole { Entry, Corner, Final };
+inline double RouteSpeed(WaypointRole Role, double Length, double Tolerance, double Braking, double Maximum)
 {
-    return Final ? std::min(Maximum, std::sqrt(2 * Braking * std::max(0.0, Length - Tolerance))) : Maximum;
+    return Role == WaypointRole::Corner ? Maximum
+        : std::min(Maximum, std::sqrt(2 * Braking * std::max(0.0, Length - Tolerance)));
 }
 
 enum class AutonomyAction { Steer, Wait, Hold, Blocked };

@@ -26,34 +26,50 @@ int main() {
                 assert(eligibility.Allows(control) == (drone && engineer));
         }
     }
-    // Continuous follow waits/retries even without target movement; one-shot never retries.
-    for (double elapsed : {0., .24, .25, 10.}) {
-        assert(RecoveryFor(RouteIntent::Reposition, elapsed, .25) == RouteRecovery::Stop);
-        assert(RecoveryFor(RouteIntent::Follow, elapsed, .25)
-            == (elapsed < .25 ? RouteRecovery::Wait : RouteRecovery::Replan));
+    assert(IsTerminal(RouteIntent::Reposition));
+    assert(!IsTerminal(RouteIntent::Follow));
+    for (double elapsed : {0., .24, .25, 10.})
+        assert(ShouldReplan(elapsed, .25) == (elapsed >= .25));
+    for (double interval : {0., -.5}) {
+        assert(!ShouldReplan(.09, interval));
+        assert(ShouldReplan(.1, interval)); // Runtime values cannot bypass minimum query spacing.
     }
     const Point slope[] = {{0,0,0}, {100,0,0}, {100,100,50}};
     for (const auto& ground : slope) {
         auto raised = AboveGround(ground, 150);
         assert(raised.X == ground.X && raised.Y == ground.Y && raised.Z == ground.Z+150);
     }
-    assert(!AdvanceWaypoint(0, 3, 11, 10)); // Cannot cut a corner before reaching it.
-    assert(AdvanceWaypoint(0, 3, 10, 10));
-    assert(AdvanceWaypoint(1, 3, 0, 10));
-    assert(!AdvanceWaypoint(2, 3, 0, 10)); // Final point must remain available for arrival.
+    const Point corners[] = {{0,0,150}, {200,0,150}, {200,200,150}, {400,200,150}};
+    int cursor = 1;
+    // Sparse full-speed samples miss both 10cm spheres but pass each incoming plane.
+    const Point samples[] = {{180,30,150}, {220,30,150}, {230,180,150}, {230,220,150}};
+    const int expectedCursor[] = {1,2,2,3};
+    for (int i = 0; i < 4; ++i) {
+        if (AdvanceWaypoint(cursor, 4, samples[i], corners[cursor-1], corners[cursor], 10)) ++cursor;
+        assert(cursor == expectedCursor[i]);
+    }
+    assert(AdvanceWaypoint(1, 4, {190,0,150}, corners[0], corners[1], 10)); // Inclusive radius boundary fallback.
+    assert(!AdvanceWaypoint(3, 4, {420,220,150}, corners[2], corners[3], 10)); // No final overshoot completion.
+    assert(!AdvanceWaypoint(3, 4, corners[3], corners[2], corners[3], 10));
+    assert(!AdvanceWaypoint(0, 2, {0,0,170}, {0,0,800}, {0,0,150}, 10));
+    assert(AdvanceWaypoint(0, 2, {0,0,130}, {0,0,800}, {0,0,150}, 10)); // Vertical return passage.
+    assert(!AdvanceWaypoint(0, 2, {100,0,700}, {0,0,800}, {75,0,150}, 10)); // XY passage cannot skip descent.
+    assert(AdvanceWaypoint(0, 2, {80,0,140}, {0,0,800}, {75,0,150}, 10));
+    assert(AdvanceWaypoint(1, 4, {}, corners[1], corners[1], 10)); // Duplicate corner has no segment to chase.
     for (double distance : {0., 3000.}) assert(InRange(distance, 3000));
     for (double distance : {-1., 3001., std::numeric_limits<double>::infinity(),
                             std::numeric_limits<double>::quiet_NaN()})
         assert(!InRange(distance, 3000));
-    assert(RouteSpeed(true, 35, 35, 1000, 500) == 0);
-    assert(RouteSpeed(true, 10000, 35, 1000, 500) == 500);
-    assert(RouteSpeed(true, 40, 35, 1000, 500) == 100);
-    assert(RouteSpeed(false, 11, 10, 1000, 500) == 500); // Carry speed through intermediate corners.
+    assert(RouteSpeed(WaypointRole::Final, 35, 35, 1000, 500) == 0);
+    assert(RouteSpeed(WaypointRole::Final, 10000, 35, 1000, 500) == 500);
+    assert(RouteSpeed(WaypointRole::Final, 40, 35, 1000, 500) == 100);
+    assert(RouteSpeed(WaypointRole::Corner, 11, 10, 1000, 500) == 500); // Carry speed through intermediate corners.
+    assert(RouteSpeed(WaypointRole::Entry, 10, 10, 1000, 500) == 0); // Altitude entry settles before carrying corner speed.
     assert(ResolveProjection(ProjectionUse::HeightSample, false) == ProjectionAction::KeepCorner);
     assert(ResolveProjection(ProjectionUse::Route, false) == ProjectionAction::FailRoute);
     for (auto use : {ProjectionUse::Route, ProjectionUse::HeightSample})
         assert(ResolveProjection(use, true) == ProjectionAction::UseSurface);
-    assert(StartProjectionDepth(500, 3000, 150) >= 800-150); // Direct return from 8m altitude.
+    assert(StartProjectionDepth(500, 3000, 150) >= 3000+150); // Entire in-range altitude envelope.
     assert(StartProjectionDepth(4000, 3000, 150) == 4000); // Explicit larger projection remains usable.
     const Point offset{-250,100,150}, engineer{1000,2000,20};
     const Point expected[] = {{750,2100,170}, {900,1750,170}, {1250,1900,170}};

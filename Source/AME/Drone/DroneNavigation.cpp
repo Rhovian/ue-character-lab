@@ -11,7 +11,7 @@ void ADroneCharacter::FailRoute(EDroneRouteFailure Failure)
 {
     const auto Intent = FlightMode == EDroneFlightMode::Follow || FlightMode == EDroneFlightMode::FollowWaiting
         ? AME::Drone::RouteIntent::Follow : AME::Drone::RouteIntent::Reposition;
-    const auto Mode = AME::Drone::RecoveryFor(Intent, 0, Settings().FollowRepathSeconds) == AME::Drone::RouteRecovery::Stop
+    const auto Mode = AME::Drone::IsTerminal(Intent)
         ? EDroneFlightMode::Blocked : EDroneFlightMode::FollowWaiting;
     const bool Changed = FlightMode != Mode || RouteFailure != Failure;
     StopFlight(Mode);
@@ -56,11 +56,12 @@ bool ADroneCharacter::PlanGroundRoute(APawn* Engineer, FVector Goal)
         FailRoute(EDroneRouteFailure::OutOfRange); return false;
     }
     GroundRoute = UNavigationSystemV1::FindPathToLocationSynchronously(this, Start.Location, End.Location, Engineer);
-    if (!GroundRoute || !GroundRoute->IsValid() || GroundRoute->IsPartial() || GroundRoute->GetPath()->GetPathPoints().IsEmpty())
+    if (!GroundRoute || !GroundRoute->IsValid() || GroundRoute->IsPartial())
     {
         FailRoute(EDroneRouteFailure::Unreachable); return false;
     }
-    for (const auto& Point : GroundRoute->GetPath()->GetPathPoints())
+    const auto NativePath = GroundRoute->GetPath();
+    for (const auto& Point : NativePath->GetPathPoints())
     {
         if (FNavMeshNodeFlags(Point.Flags).IsNavLink())
         {
@@ -75,10 +76,17 @@ bool ADroneCharacter::PlanGroundRoute(APawn* Engineer, FVector Goal)
     CommandDestination = Goal;
     NavigationDestination = ProjectedDestination;
     PlannedGoal = Goal;
+    RouteStartLocation = GetActorLocation();
     RouteAge = 0;
     NextWaypoint = 0;
     RouteFailure = EDroneRouteFailure::None;
     return true;
+}
+
+int32 ADroneCharacter::GetRoutePointCount() const
+{
+    const auto NativePath = GroundRoute ? GroundRoute->GetPath() : FNavPathSharedPtr();
+    return NativePath.IsValid() ? NativePath->GetPathPoints().Num() : 0;
 }
 
 void ADroneCharacter::AdvanceAutonomy(float DeltaSeconds)
@@ -92,8 +100,7 @@ void ADroneCharacter::AdvanceAutonomy(float DeltaSeconds)
         // UE 5.8 NavigationSystem.cpp FindPathToLocationSynchronously does not set
         // a path on unsuccessful queries. There is no native path to auto-recalculate
         // for an off-mesh offset goal; StateTree ticks bound re-query frequency here.
-        if (AME::Drone::RecoveryFor(AME::Drone::RouteIntent::Follow, RouteAge,
-            FMath::Max(0.1f, Settings().FollowRepathSeconds)) == AME::Drone::RouteRecovery::Replan)
+        if (AME::Drone::ShouldReplan(RouteAge, Settings().FollowRepathSeconds))
         {
             if (AME::Drone::InRange(FVector::Distance(GetActorLocation(), FollowDestination(EngineerPawn)), Settings().CommandRange))
                 RequestFollow(ResponsibleController);
@@ -107,7 +114,7 @@ void ADroneCharacter::AdvanceAutonomy(float DeltaSeconds)
     {
         FailRoute(EDroneRouteFailure::OutOfRange); return;
     }
-    if (Following && RouteAge >= Settings().FollowRepathSeconds
+    if (Following && AME::Drone::ShouldReplan(RouteAge, Settings().FollowRepathSeconds)
         && FVector::Distance(PlannedGoal, Goal) >= Settings().FollowRepathDistance)
     {
         // Keep the progress window: repeated moving-target replans cannot mask a stall.
@@ -117,15 +124,21 @@ void ADroneCharacter::AdvanceAutonomy(float DeltaSeconds)
     {
         FailRoute(EDroneRouteFailure::RouteInvalidated); return;
     }
-    const auto& Points = GroundRoute->GetPath()->GetPathPoints();
+    const auto NativePath = GroundRoute->GetPath();
+    const auto& Points = NativePath->GetPathPoints();
     if (!Points.IsValidIndex(NextWaypoint)) { FailRoute(EDroneRouteFailure::RouteInvalidated); return; }
     FVector Target;
     do
     {
         const auto Raised = AME::Drone::AboveGround(PointOf(Points[NextWaypoint].Location), Settings().GroundHeight);
         Target = FVector(Raised.X, Raised.Y, Raised.Z);
-        if (!AME::Drone::AdvanceWaypoint(NextWaypoint, Points.Num(),
-            FVector::Distance(GetActorLocation(), Target), Settings().WaypointTolerance)) break;
+        const FVector SegmentStart = NextWaypoint == 0 ? RouteStartLocation
+            : Points[NextWaypoint - 1].Location + FVector(0, 0, Settings().GroundHeight);
+        if (!AME::Drone::AdvanceWaypoint(NextWaypoint, Points.Num(), PointOf(GetActorLocation()),
+            PointOf(SegmentStart), PointOf(Target), Settings().WaypointTolerance)) break;
+        UE_LOG(LogAMEDrone, Verbose, TEXT("corner-pass actor=%s index=%d location=%s corner=%s distance=%.2f"),
+            *GetName(), NextWaypoint, *GetActorLocation().ToString(), *Target.ToString(),
+            FVector::Distance(GetActorLocation(), Target));
         ++NextWaypoint;
     } while (true);
     // String-pulled nav paths can cross changes in ground elevation between corners.
@@ -163,7 +176,10 @@ void ADroneCharacter::AdvanceAutonomy(float DeltaSeconds)
         StopFlight(Action == AME::Drone::AutonomyAction::Hold ? EDroneFlightMode::Hold : FlightMode); return;
     }
     const FVector Delta = Target - GetActorLocation();
-    GetCharacterMovement()->MaxFlySpeed = AME::Drone::RouteSpeed(Final, Delta.Size(), Settings().Tolerance,
+    const auto Role = Final ? AME::Drone::WaypointRole::Final
+        : NextWaypoint == 0 ? AME::Drone::WaypointRole::Entry : AME::Drone::WaypointRole::Corner;
+    GetCharacterMovement()->MaxFlySpeed = AME::Drone::RouteSpeed(Role, Delta.Size(),
+        Final ? Settings().Tolerance : Settings().WaypointTolerance,
         FMath::Max(1.f, Settings().Braking), FMath::Max(1.f, Settings().Speed));
     AddMovementInput(Delta.GetSafeNormal(), 1, true);
 }

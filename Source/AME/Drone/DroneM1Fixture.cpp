@@ -63,22 +63,41 @@ public:
             UE_LOG(LogAMEDrone, Display, TEXT("unreachable-rejection %s"),
                 !Accepted && Drone->RouteFailure == EDroneRouteFailure::Unreachable ? TEXT("PASS") : TEXT("FAIL"));
         }
-        else if (Case == TEXT("obstructed"))
+        else if (Case == TEXT("obstructed") || Case == TEXT("corners"))
         {
-            if (!Drone->RequestReposition(PC, Destination)) return false;
-            // Air-only blocker does not affect navdata: this isolates physical stall wiring.
-            Obstruction = InWorld->SpawnActor<AActor>(Params);
-            if (!Obstruction.IsValid()) return false;
-            auto* Box = NewObject<UBoxComponent>(Obstruction.Get());
-            Obstruction->SetRootComponent(Box);
-            Obstruction->AddInstanceComponent(Box);
-            Box->SetBoxExtent(FVector(30, Travel, 60));
-            Box->SetCanEverAffectNavigation(false);
-            Box->SetCollisionResponseToAllChannels(ECR_Block);
-            Box->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
-            Box->RegisterComponent();
-            Box->SetWorldLocation(FVector(Drone->GetActorLocation().X + Travel / 2,
-                Drone->GetActorLocation().Y, Drone->NavigationDestination.Z));
+            if (!Drone->RequestReposition(PC, Destination))
+            {
+                UE_LOG(LogAMEDrone, Error, TEXT("%s probe route rejected: %s"),
+                    *Case, *Drone->GetRouteFailureText().ToString()); return false;
+            }
+            if (Case == TEXT("corners"))
+            {
+                const int32 Points = Drone->GetRoutePointCount();
+                if (Points < 3)
+                {
+                    UE_LOG(LogAMEDrone, Error, TEXT("Corner probe needs detour with >=3 points, got %d"), Points); return false;
+                }
+                UE_LOG(LogAMEDrone, Display, TEXT("corner-route-nontrivial PASS points=%d"), Points);
+            }
+            else
+            {
+                // Air-only blocker does not affect navdata: this isolates physical stall wiring.
+                Obstruction = InWorld->SpawnActor<AActor>(Params);
+                if (!Obstruction.IsValid())
+                {
+                    UE_LOG(LogAMEDrone, Error, TEXT("Could not spawn transient air blocker")); return false;
+                }
+                auto* Box = NewObject<UBoxComponent>(Obstruction.Get());
+                Obstruction->SetRootComponent(Box);
+                Obstruction->AddInstanceComponent(Box);
+                Box->SetBoxExtent(FVector(30, Travel, 60));
+                Box->SetCanEverAffectNavigation(false);
+                Box->SetCollisionResponseToAllChannels(ECR_Block);
+                Box->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+                Box->RegisterComponent();
+                Box->SetWorldLocation(FVector(Drone->GetActorLocation().X + Travel / 2,
+                    Drone->GetActorLocation().Y, Drone->NavigationDestination.Z));
+            }
         }
         else
         {
@@ -120,8 +139,8 @@ private:
     {
         if (!World.IsValid() || !Drone.IsValid() || !Control.IsValid()) { Stop(); return; }
         const float Elapsed = World->GetTimeSeconds() - Started;
-        const bool Automated = Case == TEXT("unreachable") || Case == TEXT("obstructed");
-        if (Automated && !RecoverySent && Elapsed >= CheckAt)
+        const bool NeedsRecovery = Case == TEXT("unreachable") || Case == TEXT("obstructed");
+        if (NeedsRecovery && !RecoverySent && Elapsed >= CheckAt)
         {
             const auto Expected = Case == TEXT("obstructed")
                 ? EDroneRouteFailure::FlightObstructed : EDroneRouteFailure::Unreachable;
@@ -138,11 +157,13 @@ private:
         }
         if (Elapsed >= Deadline)
         {
-            if (Automated)
+            if (NeedsRecovery || Case == TEXT("corners"))
             {
                 const bool Arrived = Drone->FlightMode == EDroneFlightMode::Hold
                     && FVector::Distance(Drone->GetActorLocation(), Drone->NavigationDestination) <= Settings().Tolerance;
-                UE_LOG(LogAMEDrone, Display, TEXT("recovery-arrival %s"), Arrived ? TEXT("PASS") : TEXT("FAIL"));
+                UE_LOG(LogAMEDrone, Display, TEXT("%s %s"),
+                    Case == TEXT("corners") ? TEXT("corner-route-arrival") : TEXT("recovery-arrival"),
+                    Arrived ? TEXT("PASS") : TEXT("FAIL"));
             }
             UE_LOG(LogAMEDrone, Display, TEXT("END %s (operator/network checks still required)"), *Case);
             Stop();
@@ -161,15 +182,15 @@ private:
 };
 
 FAutoConsoleCommandWithWorldAndArgs DroneM1Command(TEXT("ame.DroneM1"),
-    TEXT("PIE authority only: ame.DroneM1 follow|unreachable|obstructed|direct. Stop PIE to abort."),
+    TEXT("PIE authority only: ame.DroneM1 follow|unreachable|obstructed|corners|direct. Stop PIE to abort."),
     FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
     {
         if (!World || World->WorldType != EWorldType::PIE || World->GetNetMode() == NM_Client) return;
         if (ActiveProbe) { UE_LOG(LogAMEDrone, Error, TEXT("Probe already active")); return; }
         if (Args.Num() != 1 || (Args[0] != TEXT("follow") && Args[0] != TEXT("unreachable")
-            && Args[0] != TEXT("obstructed") && Args[0] != TEXT("direct")))
+            && Args[0] != TEXT("obstructed") && Args[0] != TEXT("corners") && Args[0] != TEXT("direct")))
         {
-            UE_LOG(LogAMEDrone, Error, TEXT("Specify follow, unreachable, obstructed or direct")); return;
+            UE_LOG(LogAMEDrone, Error, TEXT("Specify follow, unreachable, obstructed, corners or direct")); return;
         }
         ActiveProbe = MakeShared<FDroneM1Fixture>();
         const auto Probe = ActiveProbe;
