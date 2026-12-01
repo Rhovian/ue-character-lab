@@ -1,8 +1,10 @@
 """Lead only: scripts/editor-py scripts/m1/a10_assets.py
 
-A10's seven reserved non-animation assets; no levels, actors, montages, skeletons or other packages saved.
+A10's seven reserved non-animation assets, or --engineer-only for the visual repair.
+No levels, placed actors, montages, skeletons or other packages saved.
 API/property audit and the single manual socket step: docs/a10/m1-assets-audit.md.
 """
+import argparse
 import json
 
 import unreal
@@ -18,6 +20,7 @@ RESERVED = (MESH, MOVESET, LIGHT, HEAVY, CONTEXT, ENGINEER, TARGET)
 PARENT = "/Game/Blueprints/SandboxCharacter_CMC.SandboxCharacter_CMC_C"
 SOURCE_MESH = "/Game/Characters/UEFN_Mannequin/Meshes/SKM_UEFN_Mannequin"
 CUBE = "/Engine/BasicShapes/Cube"
+MECHANIC_GIRL = "/Game/AME/MechanicGirl/BP_MechanicGirl.BP_MechanicGirl_C"
 
 
 def require(condition, message):
@@ -57,7 +60,7 @@ def blueprint(path, parent):
     return bp
 
 
-def component(bp, cls, name, parent_handle=None):
+def component(bp, cls, name, parent_handle=None, existing_only=False):
     subsystem = unreal.get_engine_subsystem(unreal.SubobjectDataSubsystem)
     library = unreal.SubobjectDataBlueprintFunctionLibrary
     handles = subsystem.k2_gather_subobject_data_for_blueprint(bp)
@@ -70,6 +73,7 @@ def component(bp, cls, name, parent_handle=None):
     if matches:
         handle, obj = matches[0]
     else:
+        require(not existing_only, "Required inherited component missing: " + name)
         require(bool(handles), "No Blueprint subobject root: " + bp.get_name())
         handle, reason = subsystem.add_new_subobject(unreal.AddNewSubobjectParams(
             parent_handle=parent_handle if parent_handle is not None else handles[0],
@@ -124,7 +128,26 @@ def moveset():
     return value
 
 
-def engineer(parent, mesh, tuning):
+def engineer_visual(bp, hidden, visual_class):
+    # Read-only GASP assets reference GM_Sandbox -> AC_VisualOverrideManager -> SetChildActorClass.
+    # Reuse its existing VisualOverride SCS slot; ChildActorComponent supplies spawn/attachment/cleanup.
+    handle, visual = component(bp, unreal.ChildActorComponent, "VisualOverride", existing_only=True)
+    library = unreal.SubobjectDataBlueprintFunctionLibrary
+    data = library.get_data(handle)
+    require(str(library.get_variable_name(data)) == "VisualOverride", "Unexpected GASP visual slot")
+    parent = library.get_associated_object(library.get_data(library.get_parent_handle(data)))
+    require(isinstance(parent, unreal.SkeletalMeshComponent) and parent.get_name() == hidden.get_name(),
+            "GASP VisualOverride must remain attached to the hidden montage mesh")
+    if visual.get_editor_property("child_actor_class") != visual_class:
+        visual.set_child_actor_class(visual_class)
+    configure(visual, visible=True, hidden_in_game=False)
+    # Never propagate to the visual attached beneath this mesh. Always-refresh pose remains enabled.
+    owned(hidden).set_visibility(False, False)
+    hidden.set_hidden_in_game(True, False)
+    return visual
+
+
+def engineer(parent, mesh, tuning, visual_class):
     bp = blueprint(ENGINEER, parent)
     cdo = owned(unreal.get_default_object(bp.generated_class()))
     configure(cdo, replicates=True, replicate_movement=True)
@@ -136,6 +159,7 @@ def engineer(parent, mesh, tuning):
               visibility_based_anim_tick_option=unreal.VisibilityBasedAnimTickOption.ALWAYS_TICK_POSE_AND_REFRESH_BONES,
               enable_update_rate_optimizations=False)
     require(hidden.get_editor_property("anim_class") == original_anim, "Hidden mesh anim class changed")
+    engineer_visual(bp, hidden, visual_class)
     asc(bp, 0, [unreal.AMEEngineerLightAttack, unreal.AMEEngineerHeavyAttack])
     _, blade = component(bp, unreal.AMEBladeTraceComponent, "AME_BladeTrace")
     configure(blade, moveset=tuning)
@@ -146,6 +170,10 @@ def engineer(parent, mesh, tuning):
     require(not final_mesh.get_editor_property("enable_update_rate_optimizations"), "Engineer URO override lost")
     require(final_mesh.get_editor_property("visibility_based_anim_tick_option")
             == unreal.VisibilityBasedAnimTickOption.ALWAYS_TICK_POSE_AND_REFRESH_BONES, "Engineer pose tick override lost")
+    _, final_visual = component(bp, unreal.ChildActorComponent, "VisualOverride", existing_only=True)
+    require(final_visual.get_editor_property("child_actor_class") == visual_class, "Mechanic Girl override lost")
+    require(final_mesh.get_editor_property("hidden_in_game") and not final_mesh.get_editor_property("visible"),
+            "Hidden mannequin visibility override lost")
     return bp
 
 
@@ -178,22 +206,36 @@ def target(cube):
     return bp
 
 
-def save_assets(objects):
-    require(tuple(obj.get_package().get_name() for obj in objects) == RESERVED, "Unexpected save set")
+def save_assets(objects, engineer_only=False):
+    expected = (ENGINEER,) if engineer_only else RESERVED
+    require(tuple(obj.get_package().get_name() for obj in objects) == expected, "Unexpected save set")
     for obj in objects:
         owned(obj)
         require(unreal.EditorAssetLibrary.save_loaded_asset(obj, only_if_is_dirty=False),
                 "Save failed: " + obj.get_package().get_name())
         print("A10_SAVED_PACKAGE " + obj.get_package().get_name())
-    print("A10_SAVED_PACKAGES " + json.dumps(list(RESERVED)))
+    print("A10_SAVED_PACKAGES " + json.dumps(list(expected)))
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--engineer-only", action="store_true", help="Update/save only the existing engineer Blueprint")
+    args = parser.parse_args()
     # A10 runs first. No dependency on Core/A20 *assets*: only their already-built shared native Core classes.
     for name in ("AMEAbilitySystemComponent", "AMEBladeTraceComponent", "AMEEngineerMoveset",
                  "AMEEngineerLightAttack", "AMEEngineerHeavyAttack"):
         require(hasattr(unreal, name), "Regenerated AME stub/module required; missing unreal." + name)
     parent = unreal.load_class(None, PARENT)
+    visual_class = unreal.load_class(None, MECHANIC_GIRL)
+    require(visual_class is not None, "Missing Mechanic Girl visual: " + MECHANIC_GIRL)
+    if args.engineer_only:
+        require(parent is not None, "Missing GASP CMC parent: " + PARENT)
+        # Existing dependencies only: no tuning/input/mesh/target mutation in this repair mode.
+        asset(ENGINEER, unreal.Blueprint)
+        bp = engineer(parent, asset(MESH, unreal.SkeletalMesh), asset(MOVESET, unreal.AMEEngineerMoveset), visual_class)
+        save_assets([bp], engineer_only=True)
+        print("A10_VISUAL_CONFIGURED: inherited VisualOverride -> BP_MechanicGirl; lead PIE verification pending.")
+        return
     source = unreal.load_asset(SOURCE_MESH)
     cube = unreal.load_asset(CUBE)
     require(parent is not None, "Missing GASP CMC parent: " + PARENT)
@@ -215,7 +257,7 @@ def main():
     require(mesh.get_editor_property("skeleton") == source.get_editor_property("skeleton"), "Mesh skeleton mismatch")
     tuning = moveset()
     input_assets = inputs()
-    engineer_bp = engineer(parent, mesh, tuning)
+    engineer_bp = engineer(parent, mesh, tuning, visual_class)
     target_bp = target(cube)
     objects = [mesh, tuning, *input_assets, engineer_bp, target_bp]
     save_assets(objects)

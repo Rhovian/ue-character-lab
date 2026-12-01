@@ -4,7 +4,8 @@ Status: integration `78c9437` builds green per lead; its regenerated stub includ
 Asset authoring, input-device test, damage/defeat test, replication and operator playtest remain pending.
 Original dispatch base: `745d3fc`; target `mechanic-girl-stand-in`. Non-animation slot branch:
 `editor/a10/m1-assets`, based on `78c9437`. Run `scripts/editor-py scripts/m1/a10_assets.py` (lead only);
-see [the full script/API audit and one manual socket step](m1-assets-audit.md). Montages stay deferred.
+see [the full script/API audit and one manual socket step](m1-assets-audit.md). Montages stay deferred. After the lead reported the missing visual in session 2c6812e, rerun with
+`--engineer-only` to set the inherited VisualOverride slot to BP_MechanicGirl; only the engineer Blueprint saves.
 
 ## Source behavior
 
@@ -114,7 +115,7 @@ and lead-verified LFS backup. Use the editor-session branch/handback procedure. 
    moveset on the blade component template, not on a placed instance (`EditDefaultsOnly`). Configure the ASC
    `StartupAbilities` with `UAMEEngineerLightAttack` and `UAMEEngineerHeavyAttack`, engineer `TeamId` 0.
    Core initializes actor info and grants on authority; `AAMEGameMode` hosts the collision master.
-   Keep Mechanic Girl as the visual copy. Do not adopt an ACF character/movement/damage handler.
+   Use the inherited VisualOverride child-actor slot default BP_MechanicGirl, hiding only the master mesh. Do not adopt an ACF character/movement/damage handler.
 4. Author two readable, skeleton-compatible in-place montages using one `DefaultSlot`, rate scale 1, no
    section links/loops and no root motion. Add exactly one **AME Blade Live Window** state directly to each
    montage's notify track **BladeLive**, as specified below. Do not add ACF collision notifies or another
