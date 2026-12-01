@@ -1,7 +1,7 @@
 #include "AMEBladeTraceComponent.h"
 
 #include "AMEAttackWindow.h"
-#include "AMECombatDamageAdapter.h"
+#include "Core/AMEGameplayLibrary.h"
 #include "ACMCollisionsMasterComponent.h"
 #include "AbilitySystemComponent.h"
 #include "Abilities/GameplayAbility.h"
@@ -32,7 +32,6 @@ void UAMEBladeTraceComponent::BeginPlay()
     bAutoApplyDamage = false;
     bAllowMultipleHitsPerSwing = false;
     ClearCollisionChannels();
-    DamageAdapter = GetOwner()->FindComponentByClass<UAMECombatDamageAdapter>();
     if (ACharacter* Character = Cast<ACharacter>(GetOwner()))
     {
         SetupCollisionManager(Character->GetMesh(), { ECC_Pawn });
@@ -52,12 +51,12 @@ bool UAMEBladeTraceComponent::CanBegin(UAbilitySystemComponent* ASC, bool bHeavy
     const ACharacter* Character = Cast<ACharacter>(GetOwner());
     const AGameModeBase* GameMode = GetWorld()->GetAuthGameMode();
     USkeletalMeshComponent* Mesh = Character ? Character->GetMesh() : nullptr;
-    return GetOwner()->HasAuthority() && !SwingAbility && Moveset && DamageAdapter && ASC
+    return GetOwner()->HasAuthority() && !SwingAbility && Moveset && ASC
         && ASC->GetAvatarActor() == Character && ASC->AbilityActorInfo.IsValid()
         && ASC->AbilityActorInfo->SkeletalMeshComponent.Get() == Mesh
         && Mesh && Mesh->VisibilityBasedAnimTickOption == EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones
         && GameMode && GameMode->FindComponentByClass<UACMCollisionsMasterComponent>()
-        && GetMove(bHeavy).IsValidFor(Mesh) && DamageAdapter->CanAttack(ASC);
+        && GetMove(bHeavy).IsValidFor(Mesh) && UAMEGameplayLibrary::CanAttack(ASC);
 }
 
 bool UAMEBladeTraceComponent::BeginSwing(UGameplayAbility* Ability, UAbilitySystemComponent* ASC, bool bHeavy)
@@ -122,9 +121,9 @@ void UAMEBladeTraceComponent::TickComponent(float DeltaTime, ELevelTick TickType
 void UAMEBladeTraceComponent::HandleBladeHit(const FHitResult& Hit)
 {
     if (IsInActiveWindow() && IsValid(Hit.GetActor()) && Hit.GetActor() != GetOwner()
-        && IsValid(DamageAdapter) && DamageAdapter->CanAttack(SourceASC))
+        && UAMEGameplayLibrary::CanAttack(SourceASC))
     {
-        DamageAdapter->ApplyHit(SourceASC, Hit, Move.Damage, bHeavySwing);
+        UAMEGameplayLibrary::ApplyDamage(SourceASC, Hit, Move.Damage, bHeavySwing, Move.BlockChipFraction);
     }
 }
 

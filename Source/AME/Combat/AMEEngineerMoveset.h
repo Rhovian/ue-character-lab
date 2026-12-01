@@ -17,6 +17,10 @@ struct FAMEAttackMove
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Attack", meta = (ClampMin = "0"))
     float Damage = 20.f;
 
+    // Server-authored outgoing chip fraction; Core applies it only to blocking targets.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Attack", meta = (ClampMin = "0", ClampMax = "1"))
+    float BlockChipFraction = 0.1f;
+
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Attack", meta = (ClampMin = "0"))
     float StartupSeconds = 0.15f;
 

@@ -5,7 +5,6 @@
 #include "AMEEngineerMoveset.h"
 #include "AMEBladeTraceComponent.generated.h"
 
-class UAMECombatDamageAdapter;
 class UAbilitySystemComponent;
 class UGameplayAbility;
 
@@ -37,8 +36,6 @@ private:
     TObjectPtr<UGameplayAbility> SwingAbility;
     UPROPERTY(Transient)
     TObjectPtr<UAbilitySystemComponent> SourceASC;
-    UPROPERTY(Transient)
-    TObjectPtr<UAMECombatDamageAdapter> DamageAdapter;
     UPROPERTY(Transient)
     FAMEAttackMove Move;
     bool bHeavySwing = false;

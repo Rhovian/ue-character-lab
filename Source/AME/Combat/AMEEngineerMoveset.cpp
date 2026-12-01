@@ -7,6 +7,7 @@
 bool FAMEAttackMove::IsValidFor(USkeletalMeshComponent* Mesh) const
 {
     if (!Mesh || !Mesh->GetAnimInstance() || !Montage || !FMath::IsFinite(Damage) || Damage <= 0.f
+        || !FMath::IsFinite(BlockChipFraction) || BlockChipFraction < 0.f || BlockChipFraction > 1.f
         || !FMath::IsFinite(TraceRadius) || TraceRadius <= 0.f
         || !Mesh->DoesSocketExist(BladeStart) || !Mesh->DoesSocketExist(BladeEnd)
         || !AMECombat::ValidWindow(StartupSeconds, ActiveSeconds, MinimumRecoverySeconds, Montage->GetPlayLength())

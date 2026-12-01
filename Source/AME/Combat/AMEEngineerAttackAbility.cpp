@@ -20,7 +20,7 @@ bool UAMEEngineerAttackAbility::CanActivateAbility(const FGameplayAbilitySpecHan
     const AActor* Avatar = ActorInfo ? ActorInfo->AvatarActor.Get() : nullptr;
     const UAMEBladeTraceComponent* Trace = Avatar ? Avatar->FindComponentByClass<UAMEBladeTraceComponent>() : nullptr;
     // UE 5.8 TryActivateAbility calls CanActivateAbility locally before forwarding a ServerOnly request.
-    // Clients have no authoritative game mode/adapter state; validation runs again on the server.
+    // Clients have no authoritative game mode/Core state; validation runs again on the server.
     return Avatar && (!Avatar->HasAuthority()
         || (Trace && Trace->CanBegin(ActorInfo->AbilitySystemComponent.Get(), bHeavyAttack)))
         && Super::CanActivateAbility(Handle, ActorInfo, SourceTags, TargetTags, OptionalRelevantTags);

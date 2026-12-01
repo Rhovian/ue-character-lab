@@ -1,6 +1,6 @@
 # A10 #12 M1 implementation and editor queue
 
-Status: offline implementation against a proposed Core adapter. **M1 is not accepted.** No Unreal build,
+Status: offline implementation bound to the final Core #16 API (`c19cb91`). **M1 is not accepted.** No Unreal build,
 asset authoring, input-device test, damage/defeat test, replication session or operator playtest has run.
 Dispatch base: `745d3fc`, branch `pkg/a10/12-engineer-combat`; target `mechanic-girl-stand-in`.
 
@@ -13,7 +13,8 @@ revalidates setup and `CanAttack`. A single blade component serializes light/hea
 interruption. Each activation commits GAS costs/cooldowns, if configured, before starting playback.
 
 `UAMEEngineerMoveset` holds each move's montage, damage, startup, active duration, minimum recovery,
-blade sockets and sweep radius. Montage time defines a half-open active interval, `[startup, startup + active)`.
+blade sockets, sweep radius and outgoing block chip fraction (default 0.1). Montage time defines a half-open
+active interval, `[startup, startup + active)`.
 The montage's remainder is recovery and must meet the configured minimum. M1 accepts one linear,
 unit-rate `DefaultSlot` montage with root motion disabled. This is a proposed in-place placeholder default;
 bounded movement/warping needs a later implementation and runtime evidence before enabling root motion.
@@ -21,35 +22,45 @@ There are no chains, buffering, defense, openings, dodge, lock-on or finisher ru
 
 `UAMEBladeTraceComponent` reuses ACF 4.6 `UACMCollisionManagerComponent` sweeps and its per-trace per-swing
 ignore list. It sets one trace, disables ACF auto-damage even when inherited Blueprint defaults request it,
-and forwards only authority-observed active-window hits to the damage adapter. It traces Pawn object types.
+and forwards only authority-observed active-window hits to Core via `UAMEGameplayLibrary::ApplyDamage`.
+It traces Pawn object types.
 The hidden `ACharacter::GetMesh()` must be the ASC actor-info skeletal mesh, have valid blade sockets and
 always refresh its pose/bones. Collision-master tick prerequisites place sweeps after pose/window evaluation.
 Closing a window, interruption and end-play prevent further damage. A skipped active interval produces no
 catch-up damage, and a timeline rewind does not reopen a window. Attack completion releases the blade session;
 GAS's task restores montage/root-motion state. CMC and GASP assets are not edited.
 
-## Core dependency: agreement still required
+## Core dependency: final API confirmed, merge/build pending
 
-The lead owns shared ASC initialization/replication, health/max-health, GAS damage and exactly-once defeat,
-controller/input routing, and module declarations. No A10 health, tags or damage GameplayEffects are invented.
+A10 is bound to the lead-relayed Core #16 API at `c19cb91`, in `Core/AMEGameplayLibrary.h`:
 
-A rebindable `UAMECombatDamageAdapter` component exposes:
+```cpp
+static bool CanAttack(UAbilitySystemComponent* SourceASC);
+static bool ApplyDamage(UAbilitySystemComponent* SourceASC, const FHitResult& Hit,
+    float RawDamage, bool bHeavy, float BlockChipFraction = 0.1f);
+```
 
-- `CanAttack(SourceASC)`: query authoritative shared GAS state, reject defeated/disabled sources.
-- `ApplyHit(SourceASC, Hit, Damage, bHeavy)`: call the shared authoritative damage entry; validate target/team,
-  update GAS health once, and orchestrate exactly-once defeat through Core. `bHeavy` is classification only;
-  M1 does not implement a heavy finisher.
+The blade component calls `CanAttack` on authority before attack activation and each valid trace hit, then
+calls `ApplyDamage(SourceASC, Hit, Move.Damage, bHeavySwing, Move.BlockChipFraction)`. Core validates
+source/target authority, team, live state and tuning, applies its GAS effect, clamps health and latches defeat.
+No extra damage adapter component or Blueprint is required.
+No A10 health, tags, damage effects or Core files are added. Both moves snapshot chip tuning from the data
+asset with the rest of the move at activation; non-finite or out-of-range chip settings reject the move.
+The 0.1 default is provisional and is not operator-approved balance. M1 implements neither blocking input nor
+opening application/consumption; a Core blocking-tag fixture can exercise the shared chip seam.
 
-The base adapter returns false for both. Until the lead agrees the contract and A10 binds it, **attacks fail
-closed and cannot damage anything**. Implement the agreed adapter in A10 without introducing Core files.
-Human and AI must receive the same two native ability classes, granted on the server; callers use
-`TryActivateAbilityByClass` on the same ASC. The ASC and its owner must replicate, actor info must be refreshed
-on possession/replication, and the ASC must use the hidden mannequin mesh for montage playback.
+Human and AI receive the same two native ability classes in Core ASC `StartupAbilities`, granted on authority.
+The ASC and owner must replicate; Core initializes/refreshes actor info using the hidden mannequin mesh.
+Core's explicit `UAMEAbilitySystemComponent::Find(Actor)` supports the Blueprint engineer without a native
+ability-system interface. A10 continues using the explicit ASC passed by GAS. Core `CanAttack` may query
+replicated state on clients; A10 still permits local activation forwarding and performs full server validation.
+Core emits `OnDefeated` once on authority; observers verify replicated attributes/tags, not a duplicate delegate.
 
-The lead must add public AME module dependencies `GameplayAbilities`, `GameplayTags`, `GameplayTasks`,
-`CollisionsManager` in its coordinated shared build change. `UACMCollisionsMasterComponent` belongs on the
-lead's game mode. Source does not build on the dispatch base without those dependency declarations.
-Do not merge the dependent A10 change before Core. Proposed opening tags remain deferred to M2/Core.
+Core owns controller/input routing and the game mode's `UACMCollisionsMasterComponent`. It references A10's
+Engineer/Input assets below. Core's final contract includes public module dependencies `GameplayAbilities`,
+`GameplayTags`, `GameplayTasks`, `CollisionsManager`. The A10 branch intentionally excludes Core: the
+lead must merge Core #16 before this dependent branch can build. Do not merge Core into this PR branch.
+Opening tags are `State.Combat.Opening.HeavyPunish` / `State.Combat.Opening.LightPunish`; M2 use is deferred.
 
 ## Asset reservations requested (no binaries authored)
 
@@ -62,7 +73,6 @@ Reserve these exact paths before the lead authors them; names below are requests
 | `/Game/AME/Engineer/Data/DA_EngineerMoveset` | Native moveset data asset |
 | `/Game/AME/Combat/Animation/AM_Engineer_Light_M1` | In-place UEFN-compatible light montage on DefaultSlot |
 | `/Game/AME/Combat/Animation/AM_Engineer_Heavy_M1` | In-place UEFN-compatible heavy montage on DefaultSlot |
-| `/Game/AME/Combat/Fixtures/BP_EngineerDamageAdapter_M1` | A10 adapter to the agreed Core damage entry |
 | `/Game/AME/Combat/Fixtures/BP_TrainingTarget_M1` | Passive fixture with shared Core ASC/health, no A11 pawn/AI |
 | `/Game/AME/Engineer/Input/IA_EngineerLight` | Digital action, triggered once per press |
 | `/Game/AME/Engineer/Input/IA_EngineerHeavy` | Digital action, triggered once per press |
@@ -76,8 +86,8 @@ none were identified by an offline filename search. Do not use the spike jump lo
 
 ## Lead queue A10-M1-01: build and author fixtures
 
-Prerequisites: agreed Core adapter/input API implemented, Core landed and A10 updated, module dependencies
-added; frozen A10 SHA and asset reservations recorded; eligible cross-family review; exclusive editor slot
+Prerequisites: Core #16 implementation landed with the relayed API and module dependencies; frozen A10 SHA
+and asset reservations recorded; eligible cross-family review; exclusive editor slot
 and lead-verified LFS backup. Use the editor-session branch/handback procedure. Only the lead performs these steps.
 
 1. Fully restart/build via the README procedure, record SHA and complete build output. Stop on failure;
@@ -86,20 +96,22 @@ and lead-verified LFS backup. Use the editor-session branch/handback procedure. 
    sockets on the right-hand bone. Begin with a 25 cm blade span along the hand's actual held-blade axis;
    inspect the transform visually. Keep the original UEFN skeleton and GASP ABP. Select the copied hidden
    mesh on the child and set its visibility-based tick option to Always Tick Pose And Refresh Bones.
-3. Add one blade component and the agreed Core ASC/adapter components to the child template. Assign the
-   moveset on the blade component template, not on a placed instance (`EditDefaultsOnly`). Core initializes
-   actor info, grants both native abilities and sets up the game-mode collision master. Keep Mechanic Girl
-   as the visual copy. Do not adopt an ACF character/movement/damage handler.
+3. Add one blade component and one Core `UAMEAbilitySystemComponent` to the child template. Assign the
+   moveset on the blade component template, not on a placed instance (`EditDefaultsOnly`). Configure the ASC
+   `StartupAbilities` with `UAMEEngineerLightAttack` and `UAMEEngineerHeavyAttack`, engineer `TeamId` 0.
+   Core initializes actor info and grants on authority; `AAMEGameMode` hosts the collision master.
+   Keep Mechanic Girl as the visual copy. Do not adopt an ACF character/movement/damage handler.
 4. Author two readable, skeleton-compatible in-place montages. Use one `DefaultSlot`, rate scale 1, no
    section links/loops, no root motion, and no notify which starts a separate trace/damage path. Set light
    damage/startup/active/minimum recovery to 20 / 0.15 / 0.12 / 0.30; heavy to 40 / 0.30 / 0.18 / 0.50.
+   Keep both moves' block chip fractions at 0.1 until operator tuning.
    The actual montage remainder is recovery. Ensure blend-out starts after the active window ends.
    These timings/damage are provisional operator-tuning values, not accepted balance.
 5. Core routes the separate input context to the same GAS classes for keyboard/mouse and gamepad. Propose
    left/right mouse and gamepad X/Y as M1-only defaults; resolve existing GASP conflicts in Core before use.
    The AI fixture calls the same ASC activation functions without a player input path.
-6. Create the passive target fixture with Core health 100 and a Pawn-object collision primitive; use Core's
-   defeat event/tag, and instrument event counts without introducing another health model. Do not author A11 AI.
+6. Create the passive target fixture with Core health 100, `TeamId` 1 and a Pawn-object collision primitive;
+   use Core's defeat event/tag, and instrument event counts without introducing another health model. Do not author A11 AI.
    Capture default/property exports and actual animation source paths, mesh/socket transforms and input bindings.
 
 Bound the build with the existing editor script timeout. Bound asset inspection/authoring to 30 minutes;
@@ -119,9 +131,12 @@ an observer if available; record exact process/net roles. Limit each run to two 
    window damages. Hold the blade through the same target for multiple active frames: one health decrease.
    Swing again after recovery: one more decrease. Sweep two eligible targets: each can take one hit.
 3. From health 100: five light exchanges or three heavy exchanges defeat once (assuming Core clamps at zero).
-   Damage after defeat produces no second defeat. Record server and observer health/defeat event counts.
+   Damage after defeat produces no second defeat. Record server health/defeat event counts and observer
+   replicated health/State.Defeated.
    Interrupt/cancel or destroy the attacker mid-window; no later damage. Run a whiff, then repeat a valid swing
    to check cleanup. On an AI-controlled copy, activate the exact same native ability and verify the same damage.
+   For the API seam fixture only, apply Core State.Blocking on authority and verify 2/4 chip damage for the
+   default light/heavy, then remove the tag. This does not accept blocking gameplay or M2 defense.
 4. Owning client requests an attack without supplying targets/damage; authority awards the hit. A non-owning
    client must not activate another pawn or award health/defeat. Observe matching montage and health on the
    other client. Record startup/end recovery and confirm no client termination shortens commitment.
@@ -153,7 +168,7 @@ editor steps**, not a Python script; there are no unaudited `unreal.*` calls to 
 | Blade sockets | Stub `SkeletalMeshSocket.socket_name` and `bone_name` are read-only. Use Skeletal Mesh Editor mesh-only socket authoring on the reserved copy; no Python direct writes and no shared skeleton save. Relative transforms are editor properties. |
 | ACF trace setup | Source/public header exposes `SetupCollisionManager`, `SetTraceConfig`, `StartSingleTrace`, `StopSingleTrace`; source `UpdateCollisions` owns dedup and `bAutoApplyDamage` gates TakeDamage. C++ uses these calls and protected flags; no Python property mutation is requested. |
 | GAS activation/playback | Local UE 5.8 `AbilitySystemComponent_Abilities.cpp` TryActivateAbility checks locally before server forwarding; authoritative recheck retained. `AbilityTask_PlayMontageAndWait.h` signature/delegates audited. It supplies montage replication/cancellation through ASC; runtime observer proof remains required. |
-| Core ASC, input and training target state | No agreed classes/properties exist on this base. Blocked; lead must publish/audit them before authoring, not guess names or directly edit instance health. |
+| Core ASC, input and training target state | Final API is agreed at Core c19cb91; native declarations/stub are not present on A10's base. Audit Core's final property metadata and regenerate the stub after build before authoring those defaults. Do not guess instance health writes. |
 
 All Blueprint/component creation and save steps use the editor UI. If the lead converts these steps to a
 script, audit each exact Python API against the regenerated local stub and each write against property flags
