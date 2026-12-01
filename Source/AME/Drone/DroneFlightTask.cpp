@@ -7,7 +7,7 @@ EStateTreeRunStatus FDroneFlightTask::Tick(FStateTreeExecutionContext& Context, 
     auto* Drone = Context.GetInstanceData(*this).Drone.Get();
     if (!IsValid(Drone) || !Drone->HasAuthority())
     {
-        UE_LOG(LogTemp, Error, TEXT("AME Drone Flight task: missing Drone context or non-authority execution"));
+        UE_LOG(LogAMEDrone, Error, TEXT("AME Drone Flight task: missing Drone context or non-authority execution"));
         return EStateTreeRunStatus::Failed;
     }
     Drone->AdvanceAutonomy(DeltaTime);

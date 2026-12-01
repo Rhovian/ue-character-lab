@@ -38,13 +38,24 @@ inline bool AdvanceWaypoint(int Index, int Count, double Length, double Toleranc
 {
     return Index + 1 < Count && Length <= Tolerance;
 }
+enum class ProjectionUse { Route, HeightSample };
+enum class ProjectionAction { UseSurface, KeepCorner, FailRoute };
+inline ProjectionAction ResolveProjection(ProjectionUse Use, bool Projected)
+{
+    return Projected ? ProjectionAction::UseSurface
+        : Use == ProjectionUse::HeightSample ? ProjectionAction::KeepCorner : ProjectionAction::FailRoute;
+}
+inline double StartProjectionDepth(double GoalDepth, double CommandRange, double GroundHeight)
+{
+    return std::max(GoalDepth, CommandRange + GroundHeight);
+}
 inline bool InRange(double Length, double Range)
 {
     return std::isfinite(Length) && Length >= 0 && Length <= Range;
 }
-inline double ApproachSpeed(double Length, double Tolerance, double Braking, double Maximum)
+inline double RouteSpeed(bool Final, double Length, double Tolerance, double Braking, double Maximum)
 {
-    return std::min(Maximum, std::sqrt(2 * Braking * std::max(0.0, Length - Tolerance)));
+    return Final ? std::min(Maximum, std::sqrt(2 * Braking * std::max(0.0, Length - Tolerance))) : Maximum;
 }
 
 enum class AutonomyAction { Steer, Wait, Hold, Blocked };
@@ -66,7 +77,8 @@ struct AutonomyPolicy
     {
         // Measure drone motion against the previous target: engineer translation/turns
         // cannot masquerade as blocked flight. Signed progress prevents oscillation resets.
-        Progress += Distance(PreviousLocation, PreviousTarget) - Distance(Location, PreviousTarget);
+        Progress = std::max(-MinimumProgress, Progress
+            + Distance(PreviousLocation, PreviousTarget) - Distance(Location, PreviousTarget));
         PreviousLocation = Location;
         PreviousTarget = Target;
         const double Length = Distance(Location, Target);

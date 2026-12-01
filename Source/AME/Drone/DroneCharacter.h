@@ -6,6 +6,8 @@
 #include "DroneFlightPolicy.h"
 #include "DroneCharacter.generated.h"
 
+DECLARE_LOG_CATEGORY_EXTERN(LogAMEDrone, Log, All);
+
 class UAMEAbilitySystemComponent;
 class UDroneTuning;
 class UStateTreeComponent;
@@ -29,9 +31,9 @@ class AME_API ADroneCharacter : public ACharacter, public IAbilitySystemInterfac
 public:
     ADroneCharacter();
     virtual void Tick(float DeltaSeconds) override;
-    virtual void EndPlay(const EEndPlayReason::Type Reason) override;
     virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override;
     virtual float GetCommandRange() const override;
+    virtual FText GetRouteFailureText() const override;
     virtual void PossessedBy(AController* NewController) override;
     virtual void UnPossessed() override;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
@@ -72,19 +74,18 @@ public:
     TObjectPtr<APawn> EngineerPawn;
     UPROPERTY(Replicated, BlueprintReadOnly, Category="Drone")
     TObjectPtr<AController> ResponsibleController;
-    UPROPERTY(ReplicatedUsing=OnRep_RouteFailure, BlueprintReadOnly, Category="Drone")
+    UPROPERTY(Replicated, BlueprintReadOnly, Category="Drone")
     EDroneRouteFailure RouteFailure = EDroneRouteFailure::None;
 
 private:
     virtual void BeginPlay() override;
-    bool CanFly(APawn* Engineer) const;
+    bool CanFly(APawn* Engineer, AME::Drone::FlightControl Control) const;
+    static AME::Drone::Point PointOf(FVector V) { return {V.X, V.Y, V.Z}; }
     bool IsAuthorized(AController* Requester) const;
     void StopFlight(EDroneFlightMode Mode);
     FVector FollowDestination(APawn* Engineer) const;
     bool PlanGroundRoute(APawn* Engineer, FVector Goal);
     void FailRoute(EDroneRouteFailure Failure);
-    UFUNCTION()
-    void OnRep_RouteFailure();
     UPROPERTY(Transient)
     TObjectPtr<UNavigationPath> GroundRoute;
     FVector PlannedGoal = FVector::ZeroVector;

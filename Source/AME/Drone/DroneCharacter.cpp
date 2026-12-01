@@ -12,12 +12,8 @@
 #include "Net/UnrealNetwork.h"
 #include "GameFramework/SpringArmComponent.h"
 
-DEFINE_LOG_CATEGORY_STATIC(LogAMEDrone, Log, All);
+DEFINE_LOG_CATEGORY(LogAMEDrone);
 
-namespace
-{
-AME::Drone::Point PointOf(FVector V) { return {V.X, V.Y, V.Z}; }
-}
 
 ADroneCharacter::ADroneCharacter()
 {
@@ -81,15 +77,14 @@ float ADroneCharacter::GetCommandRange() const
     return Settings().CommandRange;
 }
 
-bool ADroneCharacter::CanFly(APawn* Engineer) const
+bool ADroneCharacter::CanFly(APawn* Engineer, AME::Drone::FlightControl Control) const
 {
     auto* EngineerAbilitySystem = IsValid(Engineer)
         ? UAMEAbilitySystemComponent::Find(Engineer) : nullptr;
     AME::Drone::FlightEligibility Eligibility;
     Eligibility.DroneCanAct = IsValid(AbilitySystem) && AbilitySystem->CanAct();
     Eligibility.EngineerCanAct = IsValid(EngineerAbilitySystem) && EngineerAbilitySystem->CanAct();
-    return Eligibility.Allows(FlightMode == EDroneFlightMode::Direct
-        ? AME::Drone::FlightControl::Direct : AME::Drone::FlightControl::Autonomous);
+    return Eligibility.Allows(Control);
 }
 
 void ADroneCharacter::Tick(float DeltaSeconds)
@@ -104,7 +99,8 @@ void ADroneCharacter::Tick(float DeltaSeconds)
             *CommandDestination.ToString(), FVector::Distance(GetActorLocation(), CommandDestination),
             GetVelocity().Size(), Progress.Stalled);
     }
-    if (HasAuthority() && (!CanFly(EngineerPawn)
+    if (HasAuthority() && (!CanFly(EngineerPawn, FlightMode == EDroneFlightMode::Direct
+        ? AME::Drone::FlightControl::Direct : AME::Drone::FlightControl::Autonomous)
         || (GetController() && GetController() != ResponsibleController)))
     {
         // Do not just gate input: prior velocity and incoming CMC moves must stop too.
@@ -119,7 +115,7 @@ bool ADroneCharacter::InitializeFlight(AController* Responsible, APawn* Engineer
 {
     if (!HasAuthority() || ResponsibleController || !IsValid(Responsible) || !IsValid(Engineer)
         || Engineer == this || Responsible->GetPawn() != Engineer) return false;
-    if (!CanFly(Engineer)) return false;
+    if (!CanFly(Engineer, AME::Drone::FlightControl::Autonomous)) return false;
     if (!AME::Drone::InRange(FVector::Distance(GetActorLocation(),
         FollowDestination(Engineer)), Settings().CommandRange)) return false;
     ResponsibleController = Responsible;
@@ -134,7 +130,8 @@ bool ADroneCharacter::InitializeFlight(AController* Responsible, APawn* Engineer
 
 bool ADroneCharacter::IsAuthorized(AController* Requester) const
 {
-    return CanFly(EngineerPawn) && IsValid(Requester) && Requester == ResponsibleController
+    return CanFly(EngineerPawn, FlightMode == EDroneFlightMode::Direct
+        ? AME::Drone::FlightControl::Direct : AME::Drone::FlightControl::Autonomous) && IsValid(Requester) && Requester == ResponsibleController
         && (Requester->GetPawn() == EngineerPawn || Requester->GetPawn() == this);
 }
 
@@ -153,7 +150,6 @@ bool ADroneCharacter::RequestFollow(AController* Requester)
     if (!AME::Drone::InRange(FVector::Distance(GetActorLocation(), Target), Settings().CommandRange)) return false;
     if (!PlanGroundRoute(EngineerPawn, Target)) return false;
     GetCharacterMovement()->SetMovementMode(MOVE_Flying);
-    CommandDestination = Target;
     FlightMode = EDroneFlightMode::Follow;
     Progress.Reset(PointOf(GetActorLocation()), PointOf(CommandDestination));
     return true;
@@ -167,7 +163,6 @@ bool ADroneCharacter::RequestReposition(AController* Requester, FVector Destinat
     if (!PlanGroundRoute(EngineerPawn, Destination)) return false;
     GetCharacterMovement()->SetMovementMode(MOVE_Flying);
     StopFlight(EDroneFlightMode::Reposition);
-    CommandDestination = Destination;
     Progress.Reset(PointOf(GetActorLocation()), PointOf(Destination));
     return true;
 }
@@ -175,6 +170,9 @@ bool ADroneCharacter::RequestReposition(AController* Requester, FVector Destinat
 void ADroneCharacter::StopFlight(EDroneFlightMode Mode)
 {
     FlightMode = Mode;
+    // Core HUD queries current context, not historical failure. FailRoute sets a
+    // fresh reason after stopping; possession, unpossession and ordinary holds clear it.
+    RouteFailure = EDroneRouteFailure::None;
     ConsumeMovementInputVector();
     GetCharacterMovement()->StopMovementImmediately();
 }
@@ -183,8 +181,12 @@ void ADroneCharacter::PossessedBy(AController* NewController)
 {
     Super::PossessedBy(NewController);
     if (!HasAuthority()) return;
+    // Entry currently requires a live pair through Core; retention in Direct is
+    // separately evaluated by Tick. Explicit intent avoids reading a mode we overwrite.
+    const bool Eligible = NewController == ResponsibleController
+        && CanFly(EngineerPawn, AME::Drone::FlightControl::Autonomous);
     StopFlight(EDroneFlightMode::Hold); // Any possession suspends autonomous steering.
-    if (NewController == ResponsibleController && CanFly(EngineerPawn))
+    if (Eligible)
     {
         GetCharacterMovement()->SetMovementMode(MOVE_Flying);
         StopFlight(EDroneFlightMode::Direct);

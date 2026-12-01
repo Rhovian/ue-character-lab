@@ -38,9 +38,16 @@ int main() {
     for (double distance : {-1., 3001., std::numeric_limits<double>::infinity(),
                             std::numeric_limits<double>::quiet_NaN()})
         assert(!InRange(distance, 3000));
-    assert(ApproachSpeed(35, 35, 1000, 500) == 0);
-    assert(ApproachSpeed(10000, 35, 1000, 500) == 500);
-    assert(ApproachSpeed(40, 35, 1000, 500) == 100);
+    assert(RouteSpeed(true, 35, 35, 1000, 500) == 0);
+    assert(RouteSpeed(true, 10000, 35, 1000, 500) == 500);
+    assert(RouteSpeed(true, 40, 35, 1000, 500) == 100);
+    assert(RouteSpeed(false, 11, 10, 1000, 500) == 500); // Carry speed through intermediate corners.
+    assert(ResolveProjection(ProjectionUse::HeightSample, false) == ProjectionAction::KeepCorner);
+    assert(ResolveProjection(ProjectionUse::Route, false) == ProjectionAction::FailRoute);
+    for (auto use : {ProjectionUse::Route, ProjectionUse::HeightSample})
+        assert(ResolveProjection(use, true) == ProjectionAction::UseSurface);
+    assert(StartProjectionDepth(500, 3000, 150) >= 800-150); // Direct return from 8m altitude.
+    assert(StartProjectionDepth(4000, 3000, 150) == 4000); // Explicit larger projection remains usable.
     const Point offset{-250,100,150}, engineer{1000,2000,20};
     const Point expected[] = {{750,2100,170}, {900,1750,170}, {1250,1900,170}};
     for (int i = 0; i < 3; ++i)
@@ -77,6 +84,10 @@ int main() {
     assert(step(false, {10,0,0}, {100,0,0}, 1.9) == AutonomyAction::Steer);
     assert(step(false, {10,0,0}, {100,0,0}, 1.9) == AutonomyAction::Steer);
     assert(step(false, {10,0,0}, {100,0,0}, .1) == AutonomyAction::Blocked);
+    policy.Reset({}, {1000,0,0});
+    assert(step(false, {-500,0,0}, {1000,0,0}, 1) == AutonomyAction::Steer);
+    assert(step(false, {-450,0,0}, {1000,0,0}, .1) == AutonomyAction::Steer);
+    assert(policy.Stalled == 0); // A recovered shove cannot poison the whole progress window.
     policy.Reset({}, {100,0,0}); // Explicit new command resets the window.
     assert(step(false, {}, {100,0,0}, 1) == AutonomyAction::Steer);
     assert(step(true, {}, {3001,0,0}, 0) == AutonomyAction::Blocked);
