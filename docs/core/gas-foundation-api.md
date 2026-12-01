@@ -85,9 +85,11 @@ A20's existing RequestReposition remains the final server validator; the new get
 
 Route-feedback follow-up: `virtual FText GetRouteFailureText() const = 0` exposes A20's current replicated
 `RouteFailure` as local presentation text. A20 implements the override, returns empty text for `None`, and
-owns reason replication/logging. It removes its GEngine screen-message ownership. This const query is not
-an RPC and changes no route state. `AAMEHUD` polls only its controller's registered Drone through the native
-interface and displays nonempty text at the bottom left every frame, including when the radial is closed.
+owns reason replication/logging. A20 must clear `RouteFailure` to `None` on authority and replicate the clear
+on successful route planning, entry to direct possession, unpossession, or a non-failure stop/cancel that abandons
+the failed route; failure-induced stops must preserve their current reason. It removes its GEngine screen-message
+ownership. This const query is not an RPC and changes no route state. `AAMEHUD` polls only its controller's
+registered Drone through the native interface and displays nonempty text at the bottom left every frame, including when the radial is closed.
 Clearing/changing the replicated reason clears/updates the display next frame; a missing/destroyed drone
 or absent interface displays no message. Core owns rendering; there are no message IDs or expiry timers.
 Add the shared ASC and native ability-system interface to the drone; Core owns no Drone source files.
