@@ -43,21 +43,23 @@ class A10AssetsTests(unittest.TestCase):
         module = private_script(SimpleNamespace(EditorAssetLibrary=library))
         assets = [Props(path) for path in module.RESERVED]
         foreign = Props("/Game/Blueprints/SandboxCharacter_CMC")
-        for invalid in (assets + [foreign], assets[:-1]):
-            with self.subTest(packages=[obj.package for obj in invalid]):
+        for invalid, engineer_only in ((assets + [foreign], False), (assets[:-1], False), (assets, True)):
+            with self.subTest(packages=[obj.package for obj in invalid], engineer_only=engineer_only):
                 with self.assertRaisesRegex(RuntimeError, "Unexpected save set"):
-                    module.save_assets(invalid)
+                    module.save_assets(invalid, engineer_only=engineer_only)
                 library.save_loaded_asset.assert_not_called()
         with self.assertRaisesRegex(RuntimeError, "Refusing mutation outside"):
             module.configure(foreign, replicates=False)
         self.assertEqual(foreign.properties, {})
-        output = io.StringIO()
-        with contextlib.redirect_stdout(output):
-            module.save_assets(assets)
-        self.assertEqual([call.args[0] for call in library.save_loaded_asset.call_args_list], assets)
-        printed = [line.removeprefix("A10_SAVED_PACKAGE ") for line in output.getvalue().splitlines()
-                   if line.startswith("A10_SAVED_PACKAGE ")]
-        self.assertEqual(printed, list(module.RESERVED))
+        for selected, engineer_only in ((assets, False), ([assets[-2]], True)):
+            library.save_loaded_asset.reset_mock()
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                module.save_assets(selected, engineer_only=engineer_only)
+            self.assertEqual([call.args[0] for call in library.save_loaded_asset.call_args_list], selected)
+            printed = [line.removeprefix("A10_SAVED_PACKAGE ") for line in output.getvalue().splitlines()
+                       if line.startswith("A10_SAVED_PACKAGE ")]
+            self.assertEqual(printed, [obj.package for obj in selected])
 
     def test_rerun_retains_montages_and_reapplies_tuning(self):
         module = private_script(SimpleNamespace(DataAssetFactory=Mock(), AMEEngineerMoveset=object))
@@ -72,7 +74,7 @@ class A10AssetsTests(unittest.TestCase):
                                                "blade_start": "dagger_base", "blade_end": "dagger_tip",
                                                "trace_radius": 4.0})
 
-    def test_rerun_reuses_single_component_and_rejects_duplicates(self):
+    def test_visual_reuses_inherited_slot_and_keeps_hidden_mesh_separate(self):
         # A mutant which ignores an existing component takes a fully valid mocked creation path;
         # the identity assertion fails rather than the test failing on a missing mock/API.
         subsystem = SimpleNamespace(k2_gather_subobject_data_for_blueprint=Mock(return_value=["existing"]),
@@ -83,13 +85,40 @@ class A10AssetsTests(unittest.TestCase):
                                                 SubobjectDataSubsystem=object,
                                                 SubobjectDataBlueprintFunctionLibrary=library,
                                                 AddNewSubobjectParams=lambda **kwargs: kwargs))
-        original, new = Props(module.ENGINEER), Props(module.ENGINEER)
-        objects = {"existing": original, "new": new}
+        class Child(Props):
+            def __init__(self, package):
+                super().__init__(package, child_actor_class=None)
+                self.set_child_actor_class = Mock(side_effect=lambda cls: self.properties.update(child_actor_class=cls))
+
+        class Mesh(Props):
+            pass
+
+        module.unreal.ChildActorComponent = Child
+        module.unreal.SkeletalMeshComponent = Mesh
+        hidden = Mesh(module.ENGINEER, visible=True, hidden_in_game=False)
+        hidden.get_name = lambda: "CharacterMesh0"
+        hidden.set_visibility = Mock(side_effect=lambda value, propagate: hidden.properties.update(visible=value))
+        hidden.set_hidden_in_game = Mock(side_effect=lambda value, propagate: hidden.properties.update(hidden_in_game=value))
+        original = Child(module.ENGINEER)
+        new = Child(module.ENGINEER)
+        objects = {"existing": original, "new": new, "mesh": hidden, "root": Props(module.ENGINEER)}
         library.get_associated_object = objects.__getitem__
         library.get_object_for_blueprint = lambda data, bp: objects[data]
+        library.get_variable_name = lambda data: "VisualOverride"
+        library.get_parent_handle = lambda data: "mesh"
+        visual_class = object()
         for _ in range(2):
-            self.assertIs(module.component(Props(module.ENGINEER), Props, "ASC")[1], original)
+            self.assertIs(module.engineer_visual(Props(module.ENGINEER), hidden, visual_class), original)
+        subsystem.add_new_subobject.assert_not_called()
+        original.set_child_actor_class.assert_called_once_with(visual_class)
+        self.assertEqual(original.properties, {"child_actor_class": visual_class, "visible": True, "hidden_in_game": False})
+        self.assertEqual(hidden.properties, {"visible": False, "hidden_in_game": True})
+        hidden.set_visibility.assert_called_with(False, False)
+        hidden.set_hidden_in_game.assert_called_with(True, False)
+        subsystem.k2_gather_subobject_data_for_blueprint.return_value = ["root"]
+        with self.assertRaisesRegex(RuntimeError, "Required inherited component missing"):
+            module.engineer_visual(Props(module.ENGINEER), hidden, visual_class)
         subsystem.add_new_subobject.assert_not_called()
         subsystem.k2_gather_subobject_data_for_blueprint.return_value = ["existing", "new"]
         with self.assertRaisesRegex(RuntimeError, "Duplicate"):
-            module.component(Props(module.ENGINEER), Props, "ASC")
+            module.component(Props(module.ENGINEER), Child, "VisualOverride", existing_only=True)

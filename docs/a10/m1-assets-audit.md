@@ -1,7 +1,8 @@
 # A10 M1 non-animation asset slot
 
 Script: `scripts/m1/a10_assets.py`. Branch `editor/a10/m1-assets`, base integration `78c9437`.
-Lead reports that base builds green and has regenerated AME stubs. This script has not run in Unreal yet.
+Lead reports that base builds green and has regenerated AME stubs. The initial script run passed and saved
+seven packages at lead session commit ef4cedf. The visual repair below is new and has not run in Unreal yet.
 Run A10 first, then Core's assets referencing its engineer/input, then A20. A10 has no Core/A20 **asset**
 prerequisite; its AME native classes are mandatory and fail preflight clearly if unavailable. Core/A20 must
 check their referenced A10 asset paths exist before configuring their own assets; they must not create them.
@@ -17,10 +18,10 @@ scripts/editor-py scripts/m1/a10_assets.py
 
 No build/reflection changes in this slot. Bound execution to five minutes; stop on exception, preserve the
 output and inspect owned partial assets before rerunning. Script neither starts PIE nor loads/saves a level,
-spawns actors, creates montage assets, runs editor processes or contacts MCP itself. Save/commit assets only
+places actors in a map, creates montage assets, runs editor processes or contacts MCP itself. Save/commit assets only
 through the lead's editor-session handback. Do not discard unrelated editor dirtiness on cleanup.
 
-Exactly seven reserved packages, also the complete forced-save order:
+Default mode saves exactly seven reserved packages, in this order (`--engineer-only` saves just item 6):
 
 1. `/Game/AME/Engineer/Meshes/SKM_Engineer_Gameplay`
 2. `/Game/AME/Engineer/Data/DA_EngineerMoveset`
@@ -32,7 +33,7 @@ Exactly seven reserved packages, also the complete forced-save order:
 
 Each is `Content/<path after /Game/>.uasset`. Script checks object package membership before mutation and
 validates the entire save set before any explicit save. Each successful save prints `A10_SAVED_PACKAGE <path>`;
-the final `A10_SAVED_PACKAGES [...]` is the exact complete list. A failure cannot falsely print a complete
+the final `A10_SAVED_PACKAGES [...]` is the exact complete list for the chosen mode. A failure cannot falsely print a complete
 success list. No directory-wide save or dependency save. No map/external actors reserved.
 
 Reruns validate existing types/Blueprint parents, reuse one component of each required type, reject duplicate
@@ -42,7 +43,9 @@ reduplicated over manual sockets. Compile/save happens only on the two owned Blu
 leave owned in-memory changes; this is not an atomic transaction and does not promise rollback.
 
 Engineer: child of GASP `/Game/Blueprints/SandboxCharacter_CMC`, replicated CDO, copied hidden UEFN mesh,
-original inherited animation class checked before/after compile, always-refresh bones/URO off. One shared
+original inherited animation class checked before/after compile, always-refresh bones/URO off. The inherited
+VisualOverride child-actor slot defaults to BP_MechanicGirl, retaining its original attachment/transform; only
+the master mesh is hidden, without propagating visibility changes to the attached visual. One shared
 Core ASC with TeamId 0, max health/energy 100, startup light/heavy native abilities; one blade component points
 to the moveset. The parent Blueprint/mesh/ABP/Mechanic Girl visual setup is not edited.
 
@@ -53,6 +56,42 @@ combat priority; device conflicts/feel still need the lead/operator check. GASP 
 Target: replicated plain Pawn Blueprint, no AI possession, capsule root (radius 35/half-height 90), Pawn
 collision profile, visible engine cube (50x50x180 cm), no visual collision; TeamId 1 Core ASC, health/energy 100,
 no startup abilities. No A11 enemy AI or alternate damage/defeat pipeline/graphs.
+
+## Mechanic Girl repair (lead session 2c6812e)
+
+The lead's first greybox PIE used BP_AMEGameMode / BP_AMEPlayerController / BP_Engineer_CMC but had no
+Mechanic Girl. Read-only inspection of GASP package/name references found: GM_Sandbox has
+VisualOverrides_Soft and DDCvar.VisualOverride; AC_VisualOverrideManager references GetGameMode,
+Cast-to-GM_Sandbox, GetVisualOverrideWithCVAR_Soft, LoadVisualOverride / ApplyVisualOverride and
+SetChildActorClass. SandboxCharacter_CMC carries VisualOverride_GEN_VARIABLE (ChildActorComponent) and
+BP_VisualOverrideManager_GEN_VARIABLE. BP_MechanicGirl references ABP_GenericRetarget, the purchased girl
+mesh and AddTickPrerequisiteComponent. Together with the lead's observed mode dependency, this identifies
+the visual-class selection seam; no runtime source graph export or new PIE was performed by this worker.
+
+A10 supplies a fixed default on the **existing inherited** VisualOverride slot, not another actor/component
+or a game-mode replacement. Script requires that exact slot and verifies its parent is the hidden montage
+mesh before changing anything. GetObjectForBlueprint creates the engineer-owned inherited SCS override;
+its package is checked. ChildActorComponent's native registration/attachment/destruction handles the visual
+lifecycle, retaining GASP's original transform/retarget setup. There is no new spawn/attach/replication scheme.
+If the expected inherited slot/attachment is absent, fail clearly rather than create a different hierarchy.
+
+Apply only the engineer repair on the lead session branch containing the existing assets (2c6812e):
+
+```sh
+scripts/editor-py scripts/m1/a10_assets.py --engineer-only
+```
+
+Expected saved package list is **only** `/Game/AME/Engineer/BP_Engineer_CMC`. This mode requires the existing
+engineer, mesh and moveset, reads the Mechanic Girl class, and never invokes mesh duplication, tuning/input/
+target authoring or their saves. BP_MechanicGirl, its retarget ABP, GASP and Core assets are references only.
+No Core change is needed for this A10-owned default. The ordinary full mode configures the visual too.
+
+Lead acceptance: compile/reload engineer, PIE L_Greybox under BP_AMEGameMode, confirm exactly one
+BP_MechanicGirl per engineer, attached through VisualOverride to the hidden CharacterMesh0; no visible UEFN
+body, stable retarget pose and walk/run/sprint/crouch/traverse. Confirm hidden mesh remains the GAS montage
+mesh and CMC/ABP unchanged, then check an observer's visual if available. Rerun repair once and verify one
+child slot/actor, not duplicates. Stop PIE before asset reruns; capture tested SHA/output and package diff.
+Montages/sockets/combat acceptance remain deferred. This is an editor/runtime request, not a passed result.
 
 ## One manual step, no graph editing
 
@@ -125,6 +164,19 @@ when native flags permit it; direct Python attribute assignment is not used.
 Callable writes additionally covered by API table: mesh assignment, target capsule size/collision profiles,
 visual mesh assignment, input mapping, Blueprint/SCS creation/root/attachment/naming and asset duplication.
 No direct writes to skeleton, socket names/bones, animation class, generated graphs, CMC movement or Core defaults.
+
+Additional visual-repair API/property audit (same regenerated stub hash above):
+
+| Call/write | Exact audit / target |
+| --- | --- |
+| `load_class(None, MECHANIC_GIRL)` | Existing audited global; read-only `/Game/AME/MechanicGirl/BP_MechanicGirl.BP_MechanicGirl_C`. No class default mutation. |
+| Library `get_variable_name(data)`, `get_parent_handle(data)` | Stub 560721/560734; read-only verify inherited VisualOverride and existing mesh parent. |
+| `ChildActorComponent.set_child_actor_class(class_)`, `get_editor_property("child_actor_class")` | Stub 605163/605152; explicitly supports template components. ChildActorComponent.h:124 ChildActorClass EditAnywhere/BlueprintReadOnly. Use callable, not direct read-only Python assignment; owned child SCS template only. |
+| Visual template `visible`, `hidden_in_game` | ChildActorComponent stub 605102 lists editor properties read/write; SceneComponent.h:182/225 EditAnywhere. Engineer-owned inherited override only. |
+| Hidden mesh `set_visibility(False, False)` / `set_hidden_in_game(True, False)` | SceneComponent stub 463970/463998 two-argument signatures. Calls on owned child CDO mesh; second argument false explicitly preserves descendant visual visibility. Underlying flags EditAnywhere. Pose/URO tick settings retained. |
+
+The new Python `existing_only` component mode rejects a missing inherited visual instead of creating one;
+`engineer_only` save mode uses a fixed singleton allowed save set, not a caller-supplied arbitrary path list.
 
 ## Evidence requested after run
 
