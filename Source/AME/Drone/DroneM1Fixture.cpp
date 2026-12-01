@@ -1,6 +1,5 @@
 #include "DroneM1Fixture.h"
 
-#include "Components/BoxComponent.h"
 #include "Core/AMEPlayerControlComponent.h"
 #include "DroneCharacter.h"
 #include "Engine/World.h"
@@ -14,13 +13,13 @@ DEFINE_LOG_CATEGORY_STATIC(LogAMEDroneM1, Log, All);
 // operator probe uses Actor ticking for gameplay time/EndPlay cleanup instead of a
 // hand-written asynchronous scheduler or polling the editor from a worker.
 static FAutoConsoleCommandWithWorldAndArgs DroneM1Command(TEXT("ame.DroneM1"),
-    TEXT("PIE authority only: ame.DroneM1 follow|blocked|direct. Stop PIE to abort."),
+    TEXT("PIE authority only: ame.DroneM1 follow|unreachable|direct. Stop PIE to abort."),
     FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
     {
         if (!World || World->WorldType != EWorldType::PIE || World->GetNetMode() == NM_Client) return;
-        if (Args.Num() != 1 || (Args[0] != TEXT("follow") && Args[0] != TEXT("blocked") && Args[0] != TEXT("direct")))
+        if (Args.Num() != 1 || (Args[0] != TEXT("follow") && Args[0] != TEXT("unreachable") && Args[0] != TEXT("direct")))
         {
-            UE_LOG(LogAMEDroneM1, Error, TEXT("Specify follow, blocked or direct")); return;
+            UE_LOG(LogAMEDroneM1, Error, TEXT("Specify follow, unreachable or direct")); return;
         }
         for (TActorIterator<ADroneM1Fixture> It(World); It; ++It)
         {
@@ -35,10 +34,6 @@ static FAutoConsoleCommandWithWorldAndArgs DroneM1Command(TEXT("ame.DroneM1"),
 ADroneM1Fixture::ADroneM1Fixture()
 {
     PrimaryActorTick.bCanEverTick = true;
-    Wall = CreateDefaultSubobject<UBoxComponent>(TEXT("ProbeWall"));
-    SetRootComponent(Wall);
-    Wall->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-    Wall->SetBoxExtent(FVector(30, 300, 300));
 }
 
 bool ADroneM1Fixture::Start(const FString& Scenario)
@@ -62,16 +57,16 @@ bool ADroneM1Fixture::Start(const FString& Scenario)
     }
     Case = Scenario;
     Destination = Drone->GetActorLocation() + FVector(500, 0, 0);
-    if (Case == TEXT("blocked"))
+    if (Case == TEXT("unreachable"))
     {
-        SetActorLocation(Drone->GetActorLocation() + FVector(150, 0, 0));
-        Wall->SetCollisionResponseToAllChannels(ECR_Block);
-        Wall->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
-        if (!Drone->RequestReposition(PC, Destination)) return false;
+        // Single-floor fixture: within command range, but outside vertical nav projection.
+        const bool Accepted = Drone->RequestReposition(PC, Destination + FVector(0, 0, 800));
+        UE_LOG(LogAMEDroneM1, Display, TEXT("unreachable-rejection %s"),
+            !Accepted && Drone->RouteFailure == EDroneRouteFailure::Unreachable ? TEXT("PASS") : TEXT("FAIL"));
     }
     else if (Case == TEXT("direct")) Control->SubmitDroneCommand(EAMEDroneCommand::Direct);
     UE_LOG(LogAMEDroneM1, Display, TEXT("START %s; enable LogAMEDrone Verbose for samples/hits; timeout %.0fs"),
-        *Case, Case == TEXT("blocked") ? 20.f : 60.f);
+        *Case, Case == TEXT("unreachable") ? 20.f : 60.f);
     return true;
 }
 
@@ -80,22 +75,21 @@ void ADroneM1Fixture::Tick(float DeltaSeconds)
     Super::Tick(DeltaSeconds);
     Elapsed += DeltaSeconds;
     if (!IsValid(Drone) || !IsValid(Control)) { Destroy(); return; }
-    if (Case == TEXT("blocked") && Stage == 0 && Elapsed >= 8)
+    if (Case == TEXT("unreachable") && Stage == 0 && Elapsed >= 8)
     {
         const bool Stopped = Drone->FlightMode == EDroneFlightMode::Blocked && Drone->GetVelocity().IsNearlyZero();
-        UE_LOG(LogAMEDroneM1, Display, TEXT("blocked-stop %s t=%.3f mode=%d"),
+        UE_LOG(LogAMEDroneM1, Display, TEXT("unreachable-stop %s t=%.3f mode=%d"),
             Stopped ? TEXT("PASS") : TEXT("FAIL"), Elapsed, static_cast<int32>(Drone->FlightMode));
-        Wall->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         const bool Accepted = Drone->RequestReposition(Drone->ResponsibleController, Destination);
         UE_LOG(LogAMEDroneM1, Display, TEXT("explicit-recovery-command %s"), Accepted ? TEXT("PASS") : TEXT("FAIL"));
         Stage = 1;
     }
-    if (Elapsed >= (Case == TEXT("blocked") ? 20 : 60))
+    if (Elapsed >= (Case == TEXT("unreachable") ? 20 : 60))
     {
-        if (Case == TEXT("blocked"))
+        if (Case == TEXT("unreachable"))
         {
             const bool Arrived = Drone->FlightMode == EDroneFlightMode::Hold
-                && FVector::Distance(Drone->GetActorLocation(), Destination) <= 35;
+                && FVector::Distance(Drone->GetActorLocation(), Drone->NavigationDestination) <= 35;
             UE_LOG(LogAMEDroneM1, Display, TEXT("recovery-arrival %s"), Arrived ? TEXT("PASS") : TEXT("FAIL"));
         }
         UE_LOG(LogAMEDroneM1, Display, TEXT("END %s (operator/network checks still required)"), *Case);

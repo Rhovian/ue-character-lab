@@ -12,9 +12,13 @@ class UStateTreeComponent;
 class UStaticMeshComponent;
 class UCameraComponent;
 class USpringArmComponent;
+class UNavigationPath;
 
 UENUM(BlueprintType)
 enum class EDroneFlightMode : uint8 { Hold, Follow, Reposition, Direct, Blocked };
+
+UENUM(BlueprintType)
+enum class EDroneRouteFailure : uint8 { None, NoNavigation, Unreachable, RouteInvalidated, FlightObstructed, OutOfRange };
 
 // Core owns input contexts, possession, cover and GAS. This pawn owns only flight.
 // Core forwards commands on the server; StateTree calls the same Request* functions.
@@ -25,6 +29,7 @@ class AME_API ADroneCharacter : public ACharacter, public IAbilitySystemInterfac
 public:
     ADroneCharacter();
     virtual void Tick(float DeltaSeconds) override;
+    virtual void EndPlay(const EEndPlayReason::Type Reason) override;
     virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override;
     virtual float GetCommandRange() const override;
     virtual void PossessedBy(AController* NewController) override;
@@ -62,9 +67,13 @@ public:
     UPROPERTY(Replicated, BlueprintReadOnly, Category="Drone")
     FVector CommandDestination = FVector::ZeroVector;
     UPROPERTY(Replicated, BlueprintReadOnly, Category="Drone")
+    FVector NavigationDestination = FVector::ZeroVector;
+    UPROPERTY(Replicated, BlueprintReadOnly, Category="Drone")
     TObjectPtr<APawn> EngineerPawn;
     UPROPERTY(Replicated, BlueprintReadOnly, Category="Drone")
     TObjectPtr<AController> ResponsibleController;
+    UPROPERTY(ReplicatedUsing=OnRep_RouteFailure, BlueprintReadOnly, Category="Drone")
+    EDroneRouteFailure RouteFailure = EDroneRouteFailure::None;
 
 private:
     virtual void BeginPlay() override;
@@ -72,6 +81,15 @@ private:
     bool IsAuthorized(AController* Requester) const;
     void StopFlight(EDroneFlightMode Mode);
     FVector FollowDestination(APawn* Engineer) const;
+    bool PlanGroundRoute(APawn* Engineer, FVector Goal);
+    void FailRoute(EDroneRouteFailure Failure);
+    UFUNCTION()
+    void OnRep_RouteFailure();
+    UPROPERTY(Transient)
+    TObjectPtr<UNavigationPath> GroundRoute;
+    FVector PlannedGoal = FVector::ZeroVector;
+    int32 NextWaypoint = 0;
+    float RouteAge = 0;
     UFUNCTION()
     void ReportFlightHit(UPrimitiveComponent* HitComponent, AActor* OtherActor,
         UPrimitiveComponent* OtherComponent, FVector NormalImpulse, const FHitResult& Hit);

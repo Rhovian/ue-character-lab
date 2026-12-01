@@ -85,8 +85,11 @@ bool ADroneCharacter::CanFly(APawn* Engineer) const
 {
     auto* EngineerAbilitySystem = IsValid(Engineer)
         ? UAMEAbilitySystemComponent::Find(Engineer) : nullptr;
-    return IsValid(AbilitySystem) && AbilitySystem->CanAct()
-        && IsValid(EngineerAbilitySystem) && EngineerAbilitySystem->CanAct();
+    AME::Drone::FlightEligibility Eligibility;
+    Eligibility.DroneCanAct = IsValid(AbilitySystem) && AbilitySystem->CanAct();
+    Eligibility.EngineerCanAct = IsValid(EngineerAbilitySystem) && EngineerAbilitySystem->CanAct();
+    return Eligibility.Allows(FlightMode == EDroneFlightMode::Direct
+        ? AME::Drone::FlightControl::Direct : AME::Drone::FlightControl::Autonomous);
 }
 
 void ADroneCharacter::Tick(float DeltaSeconds)
@@ -122,7 +125,11 @@ bool ADroneCharacter::InitializeFlight(AController* Responsible, APawn* Engineer
     ResponsibleController = Responsible;
     EngineerPawn = Engineer;
     SetOwner(Responsible);
-    return RequestFollow(Responsible);
+    if (RequestFollow(Responsible)) return true;
+    ResponsibleController = nullptr;
+    EngineerPawn = nullptr;
+    SetOwner(nullptr);
+    return false;
 }
 
 bool ADroneCharacter::IsAuthorized(AController* Requester) const
@@ -144,6 +151,7 @@ bool ADroneCharacter::RequestFollow(AController* Requester)
         || FlightMode == EDroneFlightMode::Direct) return false;
     const FVector Target = FollowDestination(EngineerPawn);
     if (!AME::Drone::InRange(FVector::Distance(GetActorLocation(), Target), Settings().CommandRange)) return false;
+    if (!PlanGroundRoute(EngineerPawn, Target)) return false;
     GetCharacterMovement()->SetMovementMode(MOVE_Flying);
     CommandDestination = Target;
     FlightMode = EDroneFlightMode::Follow;
@@ -156,6 +164,7 @@ bool ADroneCharacter::RequestReposition(AController* Requester, FVector Destinat
     if (!HasAuthority() || !IsAuthorized(Requester) || GetController()
         || FlightMode == EDroneFlightMode::Direct || !AME::Drone::InRange(
             FVector::Distance(GetActorLocation(), Destination), Settings().CommandRange)) return false;
+    if (!PlanGroundRoute(EngineerPawn, Destination)) return false;
     GetCharacterMovement()->SetMovementMode(MOVE_Flying);
     StopFlight(EDroneFlightMode::Reposition);
     CommandDestination = Destination;
@@ -204,30 +213,6 @@ void ADroneCharacter::FlightInput(FVector WorldInput)
     AddMovementInput(WorldInput.GetClampedToMaxSize(1), 1, true);
 }
 
-void ADroneCharacter::AdvanceAutonomy(float DeltaSeconds)
-{
-    if (!HasAuthority() || (FlightMode != EDroneFlightMode::Follow
-        && FlightMode != EDroneFlightMode::Reposition)) return;
-    if (GetController() || !IsAuthorized(ResponsibleController)) { StopFlight(EDroneFlightMode::Hold); return; }
-    const auto Decision = Progress.Step(FlightMode == EDroneFlightMode::Follow,
-        PointOf(GetActorLocation()), PointOf(FollowDestination(EngineerPawn)), PointOf(CommandDestination),
-        DeltaSeconds, Settings().Tolerance, Settings().CommandRange,
-        Settings().ProgressCentimeters, Settings().BlockedSeconds);
-    CommandDestination = FVector(Decision.Target.X, Decision.Target.Y, Decision.Target.Z);
-    switch (Decision.Action)
-    {
-    case AME::Drone::AutonomyAction::Blocked: StopFlight(EDroneFlightMode::Blocked); return;
-    case AME::Drone::AutonomyAction::Hold: StopFlight(EDroneFlightMode::Hold); return;
-    case AME::Drone::AutonomyAction::Wait: StopFlight(FlightMode); return;
-    case AME::Drone::AutonomyAction::Steer: break;
-    }
-    const FVector Delta = CommandDestination - GetActorLocation();
-    auto* Movement = GetCharacterMovement();
-    Movement->MaxFlySpeed = AME::Drone::ApproachSpeed(Delta.Size(), Settings().Tolerance,
-        FMath::Max(1.f, Settings().Braking), FMath::Max(1.f, Settings().Speed));
-    AddMovementInput(Delta.GetSafeNormal(), 1, true);
-}
-
 void ADroneCharacter::ReportFlightHit(UPrimitiveComponent*, AActor* OtherActor,
     UPrimitiveComponent*, FVector, const FHitResult& Hit)
 {
@@ -239,7 +224,9 @@ void ADroneCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 {
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
     DOREPLIFETIME(ADroneCharacter, FlightMode);
+    DOREPLIFETIME(ADroneCharacter, RouteFailure);
     DOREPLIFETIME(ADroneCharacter, CommandDestination);
+    DOREPLIFETIME(ADroneCharacter, NavigationDestination);
     DOREPLIFETIME(ADroneCharacter, EngineerPawn);
     DOREPLIFETIME(ADroneCharacter, ResponsibleController);
 }

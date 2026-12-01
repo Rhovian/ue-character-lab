@@ -7,6 +7,16 @@
 // collision, acceleration and braking, but no bounded blocked-command policy.
 namespace AME::Drone
 {
+enum class FlightControl { Autonomous, Direct };
+struct FlightEligibility
+{
+    bool DroneCanAct = false;
+    bool EngineerCanAct = false;
+    bool Allows(FlightControl Control) const
+    {
+        return DroneCanAct && (Control == FlightControl::Direct || EngineerCanAct);
+    }
+};
 struct Point { double X = 0, Y = 0, Z = 0; };
 inline double Distance(Point A, Point B)
 {
@@ -18,6 +28,16 @@ inline Point FollowTarget(Point Engineer, double YawDegrees, Point Offset)
     return {Engineer.X + Offset.X*std::cos(Yaw) - Offset.Y*std::sin(Yaw),
         Engineer.Y + Offset.X*std::sin(Yaw) + Offset.Y*std::cos(Yaw), Engineer.Z + Offset.Z};
 }
+inline Point AboveGround(Point Ground, double Height)
+{
+    return {Ground.X, Ground.Y, Ground.Z + Height};
+}
+// NavigationSystem supplies the path. Cursor progression is independent of engine
+// types so corner retention/final arrival can be exercised by the offline gate.
+inline bool AdvanceWaypoint(int Index, int Count, double Length, double Tolerance)
+{
+    return Index + 1 < Count && Length <= Tolerance;
+}
 inline bool InRange(double Length, double Range)
 {
     return std::isfinite(Length) && Length >= 0 && Length <= Range;
@@ -28,7 +48,6 @@ inline double ApproachSpeed(double Length, double Tolerance, double Braking, dou
 }
 
 enum class AutonomyAction { Steer, Wait, Hold, Blocked };
-struct AutonomyDecision { AutonomyAction Action; Point Target; };
 struct AutonomyPolicy
 {
     Point PreviousLocation, PreviousTarget;
@@ -42,25 +61,24 @@ struct AutonomyPolicy
         Progress = Stalled = 0;
     }
 
-    AutonomyDecision Step(bool Following, Point Location, Point Follow, Point Destination, double DeltaTime,
+    AutonomyAction Step(bool ContinueAfterArrival, Point Location, Point Target, double DeltaTime,
         double Tolerance, double Range, double MinimumProgress, double Timeout)
     {
-        const Point Target = Following ? Follow : Destination;
         // Measure drone motion against the previous target: engineer translation/turns
         // cannot masquerade as blocked flight. Signed progress prevents oscillation resets.
         Progress += Distance(PreviousLocation, PreviousTarget) - Distance(Location, PreviousTarget);
         PreviousLocation = Location;
         PreviousTarget = Target;
         const double Length = Distance(Location, Target);
-        if (!InRange(Length, Range)) return {AutonomyAction::Blocked, Target};
+        if (!InRange(Length, Range)) return AutonomyAction::Blocked;
         if (Length <= Tolerance)
         {
             Progress = Stalled = 0;
-            return {Following ? AutonomyAction::Wait : AutonomyAction::Hold, Target};
+            return ContinueAfterArrival ? AutonomyAction::Wait : AutonomyAction::Hold;
         }
         if (Progress >= MinimumProgress) Progress = Stalled = 0;
         else Stalled += DeltaTime;
-        return {Stalled >= Timeout ? AutonomyAction::Blocked : AutonomyAction::Steer, Target};
+        return Stalled >= Timeout ? AutonomyAction::Blocked : AutonomyAction::Steer;
     }
 };
 }

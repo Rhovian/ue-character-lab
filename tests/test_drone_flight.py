@@ -16,6 +16,24 @@ class DroneFlightTests(unittest.TestCase):
 #include <limits>
 int main() {
     using namespace AME::Drone;
+    FlightEligibility eligibility;
+    for (bool drone : {false, true}) {
+        eligibility.DroneCanAct = drone;
+        for (bool engineer : {false, true}) {
+            eligibility.EngineerCanAct = engineer;
+            assert(eligibility.Allows(FlightControl::Direct) == drone);
+            assert(eligibility.Allows(FlightControl::Autonomous) == (drone && engineer));
+        }
+    }
+    const Point slope[] = {{0,0,0}, {100,0,0}, {100,100,50}};
+    for (const auto& ground : slope) {
+        auto raised = AboveGround(ground, 150);
+        assert(raised.X == ground.X && raised.Y == ground.Y && raised.Z == ground.Z+150);
+    }
+    assert(!AdvanceWaypoint(0, 3, 11, 10)); // Cannot cut a corner before reaching it.
+    assert(AdvanceWaypoint(0, 3, 10, 10));
+    assert(AdvanceWaypoint(1, 3, 0, 10));
+    assert(!AdvanceWaypoint(2, 3, 0, 10)); // Final point must remain available for arrival.
     for (double distance : {0., 3000.}) assert(InRange(distance, 3000));
     for (double distance : {-1., 3001., std::numeric_limits<double>::infinity(),
                             std::numeric_limits<double>::quiet_NaN()})
@@ -29,7 +47,7 @@ int main() {
         assert(Distance(FollowTarget(engineer, i*90, offset), expected[i]) < 1e-8);
     AutonomyPolicy policy;
     auto step = [&](bool follow, Point location, Point target, double dt) {
-        return policy.Step(follow, location, target, target, dt, 35, 3000, 10, 2).Action;
+        return policy.Step(follow, location, target, dt, 35, 3000, 10, 2);
     };
     policy.Reset({}, {35,0,0});
     assert(step(true, {}, {35,0,0}, 3) == AutonomyAction::Wait);
@@ -64,13 +82,8 @@ int main() {
     assert(step(true, {}, {3001,0,0}, 0) == AutonomyAction::Blocked);
     assert(step(true, {}, {std::numeric_limits<double>::quiet_NaN(),0,0}, 0) == AutonomyAction::Blocked);
     // Range rejection takes priority even if misconfigured tolerance is larger.
-    assert(policy.Step(true, {}, {3001,0,0}, {}, 0, 4000, 3000, 10, 2).Action == AutonomyAction::Blocked);
-    // Mode selects a fresh follow point or preserves the explicit reposition point.
-    policy.Reset({}, {100,0,0});
-    const auto follow = policy.Step(true, {}, {100,0,0}, {5000,0,0}, 0, 35, 3000, 10, 2);
-    assert(follow.Action == AutonomyAction::Steer && follow.Target.X == 100);
-    const auto reposition = policy.Step(false, {}, {100,0,0}, {5000,0,0}, 0, 35, 3000, 10, 2);
-    assert(reposition.Action == AutonomyAction::Blocked && reposition.Target.X == 5000);
+    assert(policy.Step(true, {}, {3001,0,0}, 0, 4000, 3000, 10, 2) == AutonomyAction::Blocked);
+
 }
 '''
         with tempfile.TemporaryDirectory() as directory:

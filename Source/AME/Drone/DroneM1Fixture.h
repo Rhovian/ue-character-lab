@@ -5,9 +5,8 @@
 
 class ADroneCharacter;
 class UAMEPlayerControlComponent;
-class UBoxComponent;
 
-// Transient PIE-only probe, invoked with ame.DroneM1 follow|blocked|direct.
+// Transient PIE-only probe, invoked with ame.DroneM1 follow|unreachable|direct.
 UCLASS(NotBlueprintable, Transient)
 class ADroneM1Fixture : public AActor
 {
@@ -20,7 +19,6 @@ public:
 private:
     UPROPERTY() TObjectPtr<ADroneCharacter> Drone;
     UPROPERTY() TObjectPtr<UAMEPlayerControlComponent> Control;
-    UPROPERTY() TObjectPtr<UBoxComponent> Wall;
     FVector Destination;
     FString Case;
     float Elapsed = 0;
