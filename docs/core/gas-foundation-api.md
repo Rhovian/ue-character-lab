@@ -4,9 +4,10 @@ Status: A10 rebound at `2baca07` and A20 rebound at `87fda5d` confirm the origin
 with the lead's cross-family review verifying their call sites. The `GetCommandRange()` override was also
 observed read-only on A20 at `8a99d19`. Operator review rulings retain the native HUD for M1 playtesting and
 keep the player in a live direct drone when the engineer is defeated.
-Offline source implementation is present; lead build/runtime checks remain pending.
-Base `745d3fc`; branch `pkg/core/16-gas-foundation`. Exploration only; GASP CMC and its hidden montage
-mannequin remain in place. Initial read-only seam inspection used A10 `ce9bb14` and A20 `2443aed`.
+The lead reports Core PR #17 merged as `9212b89` and built green. The route-failure HUD follow-up below
+is based on that integration SHA and still needs its own review/build/runtime verification.
+Follow-up base `9212b89`; original dispatch base `745d3fc`; branch `pkg/core/16-gas-foundation`.
+Exploration only; GASP CMC and its hidden montage mannequin remain in place. Initial read-only seam inspection used A10 `ce9bb14` and A20 `2443aed`.
 
 ## GAS and damage (A10; also drone and passive enemy fixtures)
 
@@ -81,6 +82,16 @@ Review follow-up adds `float GetCommandRange() const`: A20 returns `Settings().C
 not maintain a second range setting. This is a trusted C++ query, not an RPC; Core rejects non-finite/non-positive
 range and projects the view-derived point inside that drone-centered sphere (1 cm inward for roundoff).
 A20's existing RequestReposition remains the final server validator; the new getter does not bypass it.
+
+Route-feedback follow-up: `virtual FText GetRouteFailureText() const = 0` exposes A20's current replicated
+`RouteFailure` as local presentation text. A20 implements the override, returns empty text for `None`, and
+owns reason replication/logging. A20 must clear `RouteFailure` to `None` on authority and replicate the clear
+on successful route planning, entry to direct possession, unpossession, or a non-failure stop/cancel that abandons
+the failed route; failure-induced stops must preserve their current reason. It removes its GEngine screen-message
+ownership. This const query is not an RPC and changes no route state. `AAMEHUD` polls only its controller's
+registered Drone through the native interface and displays nonempty text at the bottom left every frame, including when the radial is closed.
+Clearing/changing the replicated reason clears/updates the display next frame; a missing/destroyed drone
+or absent interface displays no message. Core owns rendering; there are no message IDs or expiry timers.
 Add the shared ASC and native ability-system interface to the drone; Core owns no Drone source files.
 
 `UAMEPlayerControlComponent` attaches to `/Game/AME/Core/BP_AMEPlayerController`, a child of `PC_Sandbox`,

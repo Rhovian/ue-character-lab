@@ -1,6 +1,7 @@
 # Core #16: lead editor/build request
 
-Worker stays offline. No Unreal build, PIE, binary authoring or device tests have run.
+Worker stays offline. The lead reports Core #17 built green at `9212b89`; the route-feedback follow-up
+has not been built/runtime-tested. This worker has run no PIE, binary authoring or device tests.
 Use branch `pkg/core/16-gas-foundation`; exact frozen source SHA goes in the Niles report.
 Dependencies: A10 rebind of `CanAttack`/`ApplyHit`, A20 rebind of the native drone/ASC interfaces.
 Core alone has no compile-time dependency on either package's source. Review follow-up extends
@@ -138,3 +139,15 @@ Operator playtests remain separate: engineer locomotion/attack feel, readable ra
 direct drone flight around obstacles, return while standing/crouched, engineer defeat while staying in the
 live drone, the retained AAMEHUD radial feedback, and drone loss/cover fallback. Build,
 agent runtime observations, cross-family review and operator acceptance must be recorded independently.
+
+## Route-failure HUD follow-up (base 9212b89)
+
+Core #17 was built green by the lead; this new C++ interface/HUD delta is not covered by that build.
+A20 must implement `GetRouteFailureText() const`, return empty text for RouteFailure=None, and remove its
+GEngine screen messages while retaining replicated reasons/logs. No new asset/property writes are needed.
+After the reviewed source build, check a registered drone on server and owning client: trigger a route failure
+with the radial closed and see its A20-provided text at bottom left; open the radial and see both the failure
+and radial labels; trigger a different reason and see it replace the old text; obtain a valid route/clear the
+reason and see the message disappear. Repeat after direct possession/return, and destroy the drone to confirm
+no stale feedback. In a multi-controller session, each HUD must reflect only its registered drone. There must
+be no duplicate GEngine screen messages. Record tested Core/A20 SHAs and actual observations under runs/core/16.

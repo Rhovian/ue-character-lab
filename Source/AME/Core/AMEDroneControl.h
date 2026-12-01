@@ -21,6 +21,8 @@ public:
     virtual bool RequestFollow(AController* Requester) = 0;
     // A20 owns the tuning; Core uses this same drone-centered range for server aim projection.
     virtual float GetCommandRange() const = 0;
+    // Local presentation of A20's replicated route failure. Empty text means no current failure.
+    virtual FText GetRouteFailureText() const = 0;
     virtual bool RequestReposition(AController* Requester, FVector Destination) = 0;
     virtual void FlightInput(FVector WorldInput) = 0;
 };

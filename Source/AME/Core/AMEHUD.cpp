@@ -1,7 +1,9 @@
 #include "AMEHUD.h"
 
+#include "AMEDroneControl.h"
 #include "AMEPlayerControlComponent.h"
 #include "Engine/Canvas.h"
+#include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 
 void AAMEHUD::DrawHUD()
@@ -9,7 +11,17 @@ void AAMEHUD::DrawHUD()
     Super::DrawHUD();
     auto* PC = GetOwningPlayerController();
     const auto* Input = PC ? PC->FindComponentByClass<UAMEPlayerControlComponent>() : nullptr;
-    if (!Canvas || !Input || !Input->bRadialOpen) return;
+    if (!Canvas || !Input) return;
+    if (IsValid(Input->Drone))
+    {
+        if (const auto* DroneControl = Cast<IAMEDroneControl>(Input->Drone.Get()))
+        {
+            const FText Failure = DroneControl->GetRouteFailureText();
+            if (!Failure.IsEmpty())
+                DrawText(Failure.ToString(), FColor::Red, 32.f, Canvas->ClipY - 72.f);
+        }
+    }
+    if (!Input->bRadialOpen) return;
     const float X = Canvas->ClipX * .5f;
     const float Y = Canvas->ClipY * .5f;
     auto Label = [this, Input](const FString& Text, EAMEDroneCommand Command, float Left, float Top)
