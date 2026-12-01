@@ -102,6 +102,32 @@ def sky_material():
     return material
 
 
+def fit_navigation_bounds(volume, state):
+    # Native editor placement uses ActorFactoryBoxVolume::PostSpawnActor (ActorFactory.cpp:1905-1913)
+    # to construct the brush. Read its bounds; never regenerate its model on an unchanged rebuild.
+    brush = volume.get_editor_property("brush_component")
+    assert brush, "NavMeshBoundsVolume has no brush component"
+    _, extent, _ = unreal.SystemLibrary.get_component_bounds(brush)
+    assert min(extent.x, extent.y, extent.z) > 0, "Editor factory did not build the navigation brush"
+    target = unreal.Vector(6500, 3000, 1100)
+    scale = volume.get_actor_scale3d()
+    desired = unreal.Vector(scale.x * target.x / extent.x, scale.y * target.y / extent.y,
+                            scale.z * target.z / extent.z)
+    state.write(volume, scale, desired, volume.set_actor_scale3d)
+    origin, extent, _ = unreal.SystemLibrary.get_component_bounds(brush)
+    assert all(abs(getattr(extent, axis) - getattr(target, axis)) < 0.1 for axis in ("x", "y", "z"))
+    notified = False
+    if volume.get_package().get_name() in state.changed:
+        navigation = unreal.NavigationSystemV1.get_navigation_system(volume)
+        if navigation:
+            # Actor scale setters do not call ANavMeshBoundsVolume::PostEditChangeProperty;
+            # explicitly notify only on changes, using its native NavigationSystemV1 update path.
+            navigation.on_navigation_bounds_updated(volume)
+            notified = True
+    return {"center_cm": [origin.x, origin.y, origin.z], "extent_cm": [extent.x, extent.y, extent.z],
+            "package": volume.get_package().get_name(), "bounds_notified": notified}
+
+
 def build(levels, editor, actors, reconcile):
     Reconcile, same = reconcile.Reconcile, reconcile.same
     saving = unreal.EditorLoadingAndSavingUtils
@@ -328,6 +354,12 @@ def build(levels, editor, actors, reconcile):
     sign("RELAY", (7990, -100, 180), 45)
     sign("DOOR / PANEL - NO LOGIC", (7800, 600, 350), 45)
 
+    # Zone footprint x[-2000,9000], y[-2500,1500], plus 10 m of surrounding walking ground.
+    # z[-200,2000] encloses the lower ground (-60) and every raised greybox surface.
+    nav_volume = spawn(unreal.NavMeshBoundsVolume, "Greybox ground navigation bounds", (3500, -500, 900),
+                       key="navigation:ground-bounds")
+    navigation_report = fit_navigation_bounds(nav_volume, state)
+
     sun = spawn(unreal.DirectionalLight, "Sun", (0, 0, 1200), (-45, -35, 0))
     sunlight = sun.get_component_by_class(unreal.DirectionalLightComponent)
     state.property(sunlight, "mobility", unreal.ComponentMobility.MOVABLE, sunlight.set_mobility)
@@ -370,7 +402,7 @@ def build(levels, editor, actors, reconcile):
     external_names = [a.get_package().get_name() for a in layout_actors]
     assert all((content / (name.removeprefix("/Game/") + ".uasset")).is_file() for name in external_names)
     report = {"map": MAP, "game_mode": settings.get_editor_property("default_game_mode").get_path_name(),
-              "actors_created": state.created, "actors_reused": state.reused, "actors_removed": state.removed,
+              "navigation": navigation_report, "actors_created": state.created, "actors_reused": state.reused, "actors_removed": state.removed,
               "packages_saved": [p.get_name() for p in changed_packages], "external_actor_packages": external_names,
               "measured_mesh_bounds_cm": measured, "views": VIEWS,
               "collision": "per-instance box proxies; capsule trunk proxies with rounded ends; vendor meshes unchanged",
