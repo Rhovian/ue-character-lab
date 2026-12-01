@@ -79,9 +79,12 @@ using them in any later editor automation. Do not substitute direct instance pro
    asset, CommandContext to Commands. Flight exists at priority 10 only during direct possession; combat at
    priority 1 only outside flight. Keep GASP context intact. Ensure Menu Select receives input before Flight
    Look consumes it; verify no duplicate flight/look handlers from inherited PC_Sandbox graphs.
-7. On authority, after engineer possession and the A20 drone's BeginPlay, get the controller's Core component
-   and call `RegisterDrone` with that specific server fixture. Use a level Blueprint reference or the existing
-   package fixture initialization, never a client-supplied actor. Assert true. RegisterDrone is setup, not an RPC.
+7. Place the drone fixture within A20's configured `CommandRange` of the engineer's follow point:
+   engineer location + yaw-rotated `FollowOffset` (use the actual drone tuning, not camera distance).
+   Leave a margin inside the range; the default is 3000 cm. `InitializeFlight` rejects setup outside this
+   range, so `RegisterDrone` then returns false. After engineer possession and both actors' BeginPlay,
+   get the controller's Core component on authority and call `RegisterDrone` with that specific server fixture.
+   Use a level Blueprint reference or the existing package fixture initialization, never a client-supplied actor. Assert true. RegisterDrone is setup, not an RPC.
    Only change greybox World Settings to BP_AMEGameMode. No whole-level regeneration is needed.
 
 ## Build and runtime acceptance

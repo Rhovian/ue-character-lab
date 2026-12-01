@@ -96,7 +96,9 @@ It adds/removes only its own contexts; no GASP input asset is edited. Device map
 
 Trusted server setup: while possessing the engineer, call
 `RegisterDrone(APawn* Drone)` on the controller component. It validates both shared live ASCs, calls
-`InitializeFlight(Controller, Engineer)`, and remembers that exact pair. No client can register arbitrary pawns.
+`InitializeFlight(Controller, Engineer)`, and remembers that exact pair. The drone must start within its
+configured `CommandRange` of the engineer's yaw-relative follow point, or initialization/registration returns
+false; see the fixture-placement prerequisite in `editor-handback.md`. No client can register arbitrary pawns.
 Player command RPC payload is only `EAMEDroneCommand`; no actor, damage or destination supplied by clients.
 Follow and reposition forward to A20's existing validated functions. Reposition derives a destination
 from the server controller view (visibility trace), then clamps it to the drone-centered command range.

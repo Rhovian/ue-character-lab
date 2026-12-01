@@ -76,6 +76,7 @@ private:
     bool bContextsAdded = false;
     bool bLookSuppressed = false;
     bool bFlightContext = false;
+    // Tracks saved engineer state/cover, not possession: defeat can clear it while the player stays in the drone.
     bool bCoverApplied = false;
     bool bRecovering = false;
     bool bWasCrouched = false;
