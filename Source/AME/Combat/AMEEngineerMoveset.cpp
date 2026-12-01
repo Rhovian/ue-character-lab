@@ -28,9 +28,11 @@ const TCHAR* FAMEAttackMove::GetConfigurationError(USkeletalMeshComponent* Mesh)
         {
             ++Windows;
             if (Event.MontageTickType != EMontageNotifyTickType::Queued || !Event.bTriggerOnDedicatedServer
-                || Event.bTriggerOnFollower || Event.NotifyTriggerChance != 1.f
-                || Event.NotifyFilterType != ENotifyFilterType::NoFiltering || Event.bCanBeFilteredViaRequest)
-                return TEXT("Blade window must be queued, unfiltered, chance 1, server-enabled, follower-disabled");
+                || Event.bTriggerOnFollower || Event.NotifyFilterType != ENotifyFilterType::NoFiltering)
+                return TEXT("Blade window must be queued, unfiltered, server-enabled, follower-disabled");
+            if (Event.bCanBeFilteredViaRequest) return TEXT("Blade window: disable Can Be Filtered Via Request");
+            if (!(Event.TriggerWeightThreshold >= 0.f && Event.TriggerWeightThreshold <= ZERO_ANIMWEIGHT_THRESH))
+                return TEXT("Blade window Trigger Weight Threshold must be between 0 and ZERO_ANIMWEIGHT_THRESH");
             if (Event.GetDuration() <= 0.f || Event.GetTriggerTime() < 0.f
                 || Event.GetEndTriggerTime() >= Montage->GetPlayLength())
                 return TEXT("Blade notify needs positive duration and recovery before montage end");

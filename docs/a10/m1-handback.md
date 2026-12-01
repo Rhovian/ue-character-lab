@@ -1,6 +1,6 @@
 # A10 #12 M1 implementation and editor queue
 
-Status: offline implementation bound to the final Core #16 API (`c19cb91`). **M1 is not accepted.** No Unreal build,
+Status: offline implementation bound to Core #17, merged at `9212b89`. **M1 is not accepted.** No Unreal build,
 asset authoring, input-device test, damage/defeat test, replication session or operator playtest has run.
 Dispatch base: `745d3fc`, branch `pkg/a10/12-engineer-combat`; target `mechanic-girl-stand-in`.
 
@@ -27,10 +27,11 @@ trace hits to Core. Native notify callbacks accept only the authoritative hidden
 active GAS montage; visual-copy, preview, client and unrelated animation callbacks cannot start gameplay
 traces. Ability completion/interruption and end-play also stop traces, even if a notify end is missed.
 
-The montage must contain exactly one directly authored native blade window, with queued dispatch, chance 1,
+The montage must contain exactly one directly authored native blade window, with queued dispatch,
 no LOD/request filtering, dedicated-server triggering enabled and follower triggering disabled. This uses
 UE's queued notify lifecycle for crossed intervals instead of sampling the current montage position. The
-collision master waits for the hidden mesh tick so queued callbacks and refreshed sockets precede sweeps.
+collision master waits for the hidden mesh tick. Without physics blending, queued callbacks and refreshed
+sockets precede sweeps; physics blending dispatches in EndPhysics and may shift the window one frame later.
 UE queues an interval crossed inside one update and starts its state; a notify-end callback retires it on a
 subsequent notify update. Frame-rate quantization and refreshed-pose sweeps are therefore part of the lead's
 hitch test, not an offline claim of continuous collision coverage. ACF's first sweep remains a current-pose
@@ -38,9 +39,10 @@ sweep; it cannot reconstruct unsampled intermediate blade poses. No project catc
 The hidden mesh must always refresh bones and disable update-rate optimization. CMC, GASP assets and ABP
 remain intact; GAS task completion restores montage/root-motion state.
 
-## Core dependency: final API confirmed, merge/build pending
+## Core dependency: merged; A10 build/runtime pending
 
-A10 is bound to the lead-relayed Core #16 API at `c19cb91`, in `Core/AMEGameplayLibrary.h`:
+A10 uses `Core/AMEGameplayLibrary.h` from Core #17, merged at `9212b89` (implementation initially
+`eab5eff`; `c19cb91` was the earlier documentation-only API clarification):
 
 ```cpp
 static bool CanAttack(UAbilitySystemComponent* SourceASC);
@@ -67,7 +69,8 @@ Core emits `OnDefeated` once on authority; observers verify replicated attribute
 Core owns controller/input routing and the game mode's `UACMCollisionsMasterComponent`. It references A10's
 Engineer/Input assets below. Core's final contract includes public module dependencies `GameplayAbilities`,
 `GameplayTags`, `GameplayTasks`, `CollisionsManager`. The A10 branch intentionally excludes Core: the
-lead must merge Core #16 before this dependent branch can build. Do not merge Core into this PR branch.
+lead reports Core #17 merged at `9212b89` and built green on its own. Build A10 on that integration base;
+the A10 build is still pending. Do not merge Core commits into this PR branch.
 Opening tags are `State.Combat.Opening.HeavyPunish` / `State.Combat.Opening.LightPunish`; M2 use is deferred.
 
 ## Asset reservations requested (no binaries authored)
@@ -94,7 +97,7 @@ none were identified by an offline filename search. Do not use the spike jump lo
 
 ## Lead queue A10-M1-01: build and author fixtures
 
-Prerequisites: Core #16 implementation landed with the relayed API and module dependencies; frozen A10 SHA
+Prerequisites: Core #17 integration `9212b89` and its recorded green Core-only build; frozen A10 SHA
 and asset reservations recorded; eligible cross-family review; exclusive editor slot
 and lead-verified LFS backup. Use the editor-session branch/handback procedure. Only the lead performs these steps.
 
@@ -130,9 +133,11 @@ Exact M1 notify authoring requests (seconds, montage-local time, unit playback r
 | `/Game/AME/Combat/Animation/AM_Engineer_Light_M1` | `/Script/AME.AMEBladeWindowNotifyState` / `BladeLive` | 0.15 | 0.27 (0.12) | 0.57 / 0.30 |
 | `/Game/AME/Combat/Animation/AM_Engineer_Heavy_M1` | `/Script/AME.AMEBladeWindowNotifyState` / `BladeLive` | 0.30 | 0.48 (0.18) | 0.98 / 0.50 |
 
-Use Montage Tick Type **Queued**, Notify Trigger Chance **1.0**, Notify Filter Type **No Filtering**,
+Use Montage Tick Type **Queued**, Notify Filter Type **No Filtering**,
 Can Be Filtered Via Request **false**, Trigger On Dedicated Server **true**, Trigger On Follower **false**.
-Use trigger weight threshold 0.00001 and ensure the montage is visibly weighted by the active interval.
+Use trigger weight threshold 0.00001 (`ZERO_ANIMWEIGHT_THRESH`); validation accepts finite 0 through that
+value and rejects higher thresholds that can silently suppress delivery. Ensure the montage is visibly
+weighted by the active interval. Notify Trigger Chance is ignored by UE for notify states and is not validated.
 These placements/recovery lengths are initial feel proposals; only the 5% chip value is operator-ruled.
 Record actual notify start/end offsets, track, class, filter flags and montage blend/length in properties.json.
 Changing a notify's position/duration changes startup/active/recovery without recompiling. No notify Blueprint
@@ -150,7 +155,9 @@ configuration or missing collision master. It includes owner and light/heavy cla
 Core disabled/defeated, GAS activation/commit and Core damage rejections use Verbose; enable the category
 with `log LogAMECombat Verbose` for these checks. Core remains responsible for damage/chip validation.
 Use owned fixture defaults only to exercise one failure at a time, confirm the stated cause appears and no
-attack starts, then restore the prior default before saving. Runtime diagnostics are not offline-verified.
+attack starts, then restore the prior default before saving. Specifically set Can Be Filtered Via Request
+true and Trigger Weight Threshold 1.0 in separate trials: each must name that setting in its warning and
+reject activation; restore false and 0.00001 afterward. Runtime diagnostics are not offline-verified.
 
 ## Lead queue A10-M1-02: runtime and operator exchange
 
@@ -211,10 +218,10 @@ editor steps**, not a Python script; there are no unaudited `unreal.*` calls to 
 | Montage rate | Inherited `AnimationAsset.rate_scale` editor property read/write; use asset defaults, not instance edits. |
 | Root-motion setting | Stub `AnimSequence.enable_root_motion` editor property read/write, native `AnimSequence.h` asset setting. Use only owned duplicates/new assets; never disable it in a purchased/GASP source. M1 rejects a montage whose segments report root motion. |
 | Blade sockets | Stub `SkeletalMeshSocket.socket_name` and `bone_name` are read-only. Use Skeletal Mesh Editor mesh-only socket authoring on the reserved copy; no Python direct writes and no shared skeleton save. Relative transforms are editor properties. |
-| Blade notify callbacks / event settings | UE 5.8 AnimNotifyState.h exposes the EventReference overloads used by the native class. AnimTypes.h declares MontageTickType, chance/filter/request/server/follower settings EditAnywhere/BlueprintReadWrite; the local stub lists corresponding AnimNotifyEvent properties read/write. Author times/duration and track in Montage Editor UI; no direct Duration property write or placed-instance edit. Regenerate stub after building the new native class before any Python use. |
+| Blade notify callbacks / event settings | UE 5.8 AnimNotifyState.h exposes the EventReference overloads used by the native class. AnimTypes.h declares MontageTickType, filter/request/server/follower/weight settings EditAnywhere/BlueprintReadWrite; the local stub lists corresponding AnimNotifyEvent properties read/write. Author times/duration and track in Montage Editor UI; no direct Duration property write or placed-instance edit. Regenerate stub after building the new native class before any Python use. |
 | ACF trace setup | Source/public header exposes `SetupCollisionManager`, `SetTraceConfig`, `StartSingleTrace`, `StopSingleTrace`; source `UpdateCollisions` owns dedup and `bAutoApplyDamage` gates TakeDamage. C++ uses these calls and protected flags; no Python property mutation is requested. |
 | GAS activation/playback | Local UE 5.8 `AbilitySystemComponent_Abilities.cpp` TryActivateAbility checks locally before server forwarding; authoritative recheck retained. `AbilityTask_PlayMontageAndWait.h` signature/delegates audited. It supplies montage replication/cancellation through ASC; runtime observer proof remains required. |
-| Core ASC, input and training target state | Final API is agreed at Core c19cb91; native declarations/stub are not present on A10's base. Audit Core's final property metadata and regenerate the stub after build before authoring those defaults. Do not guess instance health writes. |
+| Core ASC, input and training target state | Core #17 is merged at 9212b89; its implementation headers were inspected read-only there. Core commits are absent on A10's package base. Audit Core's final property metadata and regenerate the stub after build before authoring those defaults. Do not guess instance health writes. |
 
 All Blueprint/component creation and save steps use the editor UI. If the lead converts these steps to a
 script, audit each exact Python API against the regenerated local stub and each write against property flags

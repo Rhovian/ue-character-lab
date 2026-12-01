@@ -39,7 +39,8 @@ void UAMEBladeTraceComponent::BeginPlay()
         if (UACMCollisionsMasterComponent* Master = GameMode
             ? GameMode->FindComponentByClass<UACMCollisionsMasterComponent>() : nullptr)
         {
-            // UE 5.8 mesh pose completion dispatches queued notifies before the master's sweeps.
+            // Non-physics meshes finish pose/queued notifies before sweeps. Physics blending
+            // dispatches in EndPhysics instead, so that window may run one frame later.
             Master->AddTickPrerequisiteComponent(Character->GetMesh());
         }
     }
