@@ -2,7 +2,7 @@
 
 #if !UE_BUILD_SHIPPING
 #include "Components/BoxComponent.h"
-#include "Core/AMEPlayerControlComponent.h"
+#include "../Core/AMEPlayerControlComponent.h"
 #include "DroneTuning.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"

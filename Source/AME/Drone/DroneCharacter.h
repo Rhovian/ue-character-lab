@@ -2,7 +2,7 @@
 
 #include "GameFramework/Character.h"
 #include "AbilitySystemInterface.h"
-#include "Core/AMEDroneControl.h"
+#include "../Core/AMEDroneControl.h"
 #include "DroneFlightPolicy.h"
 #include "DroneCharacter.generated.h"
 
@@ -17,7 +17,7 @@ class USpringArmComponent;
 class UNavigationPath;
 
 UENUM(BlueprintType)
-enum class EDroneFlightMode : uint8 { Hold, Follow, Reposition, Direct, Blocked };
+enum class EDroneFlightMode : uint8 { Hold, Follow, Reposition, Direct, Blocked, FollowWaiting };
 
 UENUM(BlueprintType)
 enum class EDroneRouteFailure : uint8 { None, NoNavigation, Unreachable, RouteInvalidated, FlightObstructed, OutOfRange };

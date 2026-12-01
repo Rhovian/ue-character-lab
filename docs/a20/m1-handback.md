@@ -8,8 +8,13 @@ M2–M4 are not implemented. No binary assets changed. M1 acceptance remains pen
 
 F12 ruling: “#3 yes” to ground navmesh pathfinding. Autonomous follow/reposition now use
 walkable routes on the engineer's navmesh at a tuned height above ground. Targets with no
-complete route stop and report. This supersedes the former straight-line/human-only recovery
+complete route hold and report; one-shot requests stop, while continuous Follow retries. This supersedes the former straight-line/human-only recovery
 proposal; no wandering, teleport or custom path search is used. Direct flight stays free CMC flight.
+
+Final N2/N12 rulings: new Direct entry is refused after engineer defeat; an already controlled,
+live drone stays controlled when the engineer goes down. Continuous Follow waits/retries on its
+own for an off-mesh follow point. One-shot Reposition stops/reports. Elevated openings are accepted
+as manual-flight-only for M1; autonomous openings must be engineer-ground-walkable.
 
 Second ruling: while already directly controlling a live drone, engineer defeat keeps the player
 in that drone. Core clears cover and rejects hand-back. A20's direct eligibility requires only the
@@ -23,16 +28,19 @@ modules, GameplayStateTree enablement, GetCommandRange and engineer-defeat reten
 IAMEDroneControl and IAbilitySystemInterface with one UAMEAbilitySystemComponent. Core owns
 ASC actor-info/attributes/grants/replication, controller/input, possession/return and cover.
 GetCommandRange returns Settings().CommandRange; Core clamps its server-view candidate inside
-that drone-centered sphere. No Core commit is merged into this package branch; the Core-only build is not A20 build evidence.
+that drone-centered sphere. Drone Core includes are source-relative (../Core), matching this module's current lack of root
+include paths/Public-Private layout; Build.cs is unchanged. No Core commit is merged into this package branch; the Core-only build is not A20 build evidence.
 
 Server setup: spawn the reserved child, then UAMEPlayerControlComponent::RegisterDrone while
-engineer is possessed. Both ASCs must be initialized and a complete initial follow route must
-exist. Do not call InitializeFlight before RegisterDrone: setup is one-shot. Failed initial route
-rolls back responsible/engineer/owner assignment. Find explicitly discovers the BP engineer ASC.
+engineer is possessed. Both ASCs must be initialized/live. Initial Follow may register in FollowWaiting if its current
+point is off-mesh; it will acquire a route on its own when one becomes available. Do not call InitializeFlight before RegisterDrone: setup is one-shot. Rejected initial intent
+rolls back responsible/engineer/owner assignment; a temporarily missing route does not reject Follow intent. Find explicitly discovers the BP engineer ASC.
 Human/StateTree callers use the same server RequestFollow/RequestReposition methods and
 responsible controller; no client actor/destination/authoritative values are trusted. Unauthorized,
-nonfinite, out-of-range or direct-mode commands reject. An authorized unrouteable target returns
-false, stops in Blocked and reports the reason. This intentionally replaces continuing an older route.
+nonfinite, out-of-range or direct-mode commands reject. An authorized unrouteable Reposition returns false, stops in Blocked and reports the reason.
+RequestFollow true acknowledges a validated continuous intent, not an immediately available path:
+it may enter FollowWaiting, with visible reason, then acquire a route automatically. A follow intent
+replaces an older route, but accepted route destinations still publish only after path validation.
 
 Core owns local input contexts (no IMC_Sandbox edit), normal-time radial routing, cover/hide and
 return. Local FlightInput takes a finite clamped world vector under local player possession;
@@ -67,19 +75,25 @@ points. Follow replans when its requested point moves >=50 cm, at most once ever
 the stall window so moving-target requests cannot hide physical obstruction. Endpoints/waypoints
 stay on the ground path. A small forward nav-surface sample adjusts height between corners on slopes.
 A failed optional surface sample keeps the raised corner Z instead of terminating the route;
-required start/goal projection remains terminal. Near corners/arrival, the raised corner Z is
+required start/goal projection fails that route query (Follow retries; Reposition stops). Near corners/arrival, the raised corner Z is
 retained for precise completion. Validate trunk/perimeter overshoot and height on ramps.
 
 Native pathfinding handles routes around obstacles. If the raised flight corridor itself is physically
 blocked despite ground reachability, <10 cm signed motion toward the prior segment over 2 s stops
-and reports FlightObstructed. Target motion does not consume that window. No background query loop
-runs after failure; a new command can request a new path. Follow beyond CommandRange=3000 cm fails.
+and reports FlightObstructed. Target motion does not consume that window. Follow failure holds still in FollowWaiting and re-queries at FollowRepathSeconds (at least 0.1 s),
+even if the engineer has not moved. Each attempt uses the current follow point; repeated unchanged
+failures do not spam logs. On success it clears the reason, resets the held progress window and
+resumes Follow without a human command. Replanning a moving active route still preserves its
+stall window. This bounded retry applies to failed/invalidation/obstructed follow routes too, and
+never steers stale points. Reposition stays Blocked until a fresh command. Existing raw command
+range rejection remains; an active Follow that exceeds CommandRange=3000 cm waits until valid.
 No full co-op proof, arbitrary 3D navigation, air avoidance or automatic teleport is claimed.
 
 Direct-entry eligibility now takes explicit intended control and cannot read a mode that
-PossessedBy just overwrote. Entry currently preserves Core's existing live-pair prerequisite;
-retention in an already controlled drone needs only the drone ASC. N2's broader entry policy
-and N12's transient Follow-block policy await operator rulings; no new permission is inferred.
+PossessedBy just overwrote. Entry explicitly uses FlightControl::DirectEntry and requires a live pair; retention in an
+already controlled drone uses Direct and needs only the drone ASC. Core must reject Direct when
+PairAlive is false before cover/movement mutation or Possess, and recheck before Possess. The
+read-only Core BeginDirect implementation already does both: no additional Core API/edit needed.
 
 RouteFailure is replicated and BlueprintReadOnly: None, NoNavigation, Unreachable, RouteInvalidated,
 FlightObstructed, OutOfRange. Failure zeroes velocity/pending input and logs to LogAMEDrone. GetRouteFailureText returns current
@@ -151,7 +165,7 @@ ame.DroneM1 follow
 
 Follow: walk, turn, stop and sprint. Shared category samples mode/location/accepted target/distance/
 speed/stall at approximately 10 Hz (frame-rate bounded), hits, route failures and task errors.
-Modes: Hold=0 Follow=1 Reposition=2 Direct=3 Blocked=4. Inspect NavigationDestination/RouteFailure
+Modes: Hold=0 Follow=1 Reposition=2 Direct=3 Blocked=4 FollowWaiting=5. Inspect NavigationDestination/RouteFailure
 on authority/observers and Core HUD text. START/END is not evidence of successful steering.
 
 `ame.DroneM1 unreachable`: requests a within-range target raised beyond tuned goal projection;
@@ -185,13 +199,21 @@ actor or saved level mutation. Duplicate probes/registered drones refuse. Run ca
    of NavigationDestination, Follow retaining its mode and Reposition entering Hold. Judge spacing,
    acceleration/braking. Verify GroundHeight against the nav surface on flats, slopes and corners.
 2. Missing navdata, disconnected island/partial path, failed required start/goal projection and invalidated route:
-   immediate false/Blocked as applicable, zero velocity, visible reason on authority/observer and
-   persistent replicated reason for late observers through the Core HUD getter. No wandering. A fresh reachable command recovers.
+   query failure/held movement as applicable, zero velocity, visible reason on authority/observer and
+   persistent replicated reason for late observers through the Core HUD getter. For Follow require
+   FollowWaiting and automatic retry/recovery; for Reposition require terminal Blocked. No wandering. A fresh reachable command recovers.
    A failed optional 1 cm height sample near trunk erosion/perimeters must retain corner Z and
    keep following the valid path. A flight-only overhead blocker with ground path valid must stop/report within 2 s without progress
-   plus one StateTree tick. Preserve 5 s stationary evidence. Check wrong-controller/nonfinite/range
+   plus one StateTree tick. Use Reposition for 5 s terminal-stop evidence; Follow holds and retries. Check wrong-controller/nonfinite/range
    rejects separately and repeated command feedback. No stale path or off-mesh-link flight.
-3. Follow a moving/turning engineer through a detour, including repeated replans; progress cannot be
+3. Stand the engineer with the yaw-relative follow point inside a thick wall/off-mesh area. Require
+   FollowWaiting, zero velocity, visible waiting reason, and repeated queries no faster than the tuned
+   interval. Move/turn so that point becomes reachable: Follow resumes without another command and
+   clears failure text. Also restore nav availability with the engineer stationary: retry must not
+   depend on FollowRepathDistance. While waiting, Direct/reposition/return or defeat must cancel or
+   replace the retry intent; no autonomous input can survive Direct possession. Confirm an identical
+   one-shot reposition failure remains Blocked with no retry. Then follow a moving/turning engineer
+   through a detour, including repeated replans; progress cannot be
    mistaken for a stall or repeatedly reset to conceal blockage. Both command callers and StateTree
    use the same server methods. Missing bindings must produce the recorded task error.
 4. Return from at least 8 m altitude while still within CommandRange: safe descent, normal engineer
@@ -204,7 +226,9 @@ actor or saved level mutation. Duplicate probes/registered drones refuse. Run ca
    accepted destinations stay unchanged. Check sustained intermediate-corner speed, final braking,
    and progress-window recovery from a backward shove. Autonomous openings/overhangs must be
    engineer-ground-walkable; elevated openings are direct-only under the current navmesh ruling.
-5. While directly controlling a live drone, defeat engineer via shared GAS: keep direct possession,
+5. With the engineer already defeated, submit Direct: Core must reject before cover/Possess and
+   the drone must not enter Direct. Separately, while directly controlling a live drone, defeat
+   engineer via shared GAS: keep direct possession,
    move/turn/ascend, cover cleared by Core, Return rejected and defeated engineer never repossessed.
    Drone defeat/disable still stops authoritative movement. In autonomous modes, engineer defeat/
    disable still stops flight. Clearing a temporary disable plus new valid command restores Flying.
@@ -225,8 +249,9 @@ errors belong in a separate section. Stop PIE and clean only declared fixtures b
 The existing single tests/test_drone_flight.py test compiles the production policy with c++ and 30/5 s
 timeouts/diagnostics. It covers range/zero, yaw offset, moving-target progress, arrival/stall boundaries,
 raised route points, intermediate/final cursor retention, direct/autonomous ASC eligibility,
-terminal route vs degraded height-sample classification, deep start return, corner carry speed and
-bounded backward progress. Existing cases were extended rather than duplicated. Removed
+failed route-query vs degraded height-sample classification, deep start return, corner carry speed and
+bounded backward progress, explicit DirectEntry vs retained Direct, and continuous Follow retry
+versus one-shot stop at interval boundaries. Existing cases were extended rather than duplicated. Removed
 obsolete raw follow-vs-reposition target-selection scaffolding now replaced by nav waypoints. No second
 harness/workflow test added; shared helper consolidation remains a separate lead-approved follow-up.
 The offline gate does not execute NavigationSystem, UHT, CMC, GAS replication or the native PIE fixture.

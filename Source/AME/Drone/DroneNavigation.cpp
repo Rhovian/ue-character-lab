@@ -9,17 +9,25 @@
 
 void ADroneCharacter::FailRoute(EDroneRouteFailure Failure)
 {
-    StopFlight(EDroneFlightMode::Blocked);
+    const auto Intent = FlightMode == EDroneFlightMode::Follow || FlightMode == EDroneFlightMode::FollowWaiting
+        ? AME::Drone::RouteIntent::Follow : AME::Drone::RouteIntent::Reposition;
+    const auto Mode = AME::Drone::RecoveryFor(Intent, 0, Settings().FollowRepathSeconds) == AME::Drone::RouteRecovery::Stop
+        ? EDroneFlightMode::Blocked : EDroneFlightMode::FollowWaiting;
+    const bool Changed = FlightMode != Mode || RouteFailure != Failure;
+    StopFlight(Mode);
     GroundRoute = nullptr;
     RouteFailure = Failure;
-    UE_LOG(LogAMEDrone, Warning, TEXT("AME Drone %s: route failed (%s)"), *GetName(),
-        *UEnum::GetValueAsString(Failure));
+    RouteAge = 0;
+    if (Changed) UE_LOG(LogAMEDrone, Warning, TEXT("AME Drone %s: route %s (%s)"), *GetName(),
+        Mode == EDroneFlightMode::FollowWaiting ? TEXT("waiting") : TEXT("stopped"), *UEnum::GetValueAsString(Failure));
 }
 
 FText ADroneCharacter::GetRouteFailureText() const
 {
     return RouteFailure == EDroneRouteFailure::None ? FText::GetEmpty()
-        : FText::Format(NSLOCTEXT("AMEDrone", "RouteStopped", "Drone route stopped: {0}"),
+        : FText::Format(FlightMode == EDroneFlightMode::FollowWaiting
+            ? NSLOCTEXT("AMEDrone", "FollowWaiting", "Drone following: waiting for route ({0})")
+            : NSLOCTEXT("AMEDrone", "RouteStopped", "Drone route stopped: {0}"),
             UEnum::GetDisplayValueAsText(RouteFailure));
 }
 
@@ -75,15 +83,30 @@ bool ADroneCharacter::PlanGroundRoute(APawn* Engineer, FVector Goal)
 
 void ADroneCharacter::AdvanceAutonomy(float DeltaSeconds)
 {
-    if (!HasAuthority() || (FlightMode != EDroneFlightMode::Follow && FlightMode != EDroneFlightMode::Reposition)) return;
+    if (!HasAuthority() || (FlightMode != EDroneFlightMode::Follow && FlightMode != EDroneFlightMode::Reposition
+        && FlightMode != EDroneFlightMode::FollowWaiting)) return;
     if (GetController() || !IsAuthorized(ResponsibleController)) { StopFlight(EDroneFlightMode::Hold); return; }
+    RouteAge += DeltaSeconds;
+    if (FlightMode == EDroneFlightMode::FollowWaiting)
+    {
+        // UE 5.8 NavigationSystem.cpp FindPathToLocationSynchronously does not set
+        // a path on unsuccessful queries. There is no native path to auto-recalculate
+        // for an off-mesh offset goal; StateTree ticks bound re-query frequency here.
+        if (AME::Drone::RecoveryFor(AME::Drone::RouteIntent::Follow, RouteAge,
+            FMath::Max(0.1f, Settings().FollowRepathSeconds)) == AME::Drone::RouteRecovery::Replan)
+        {
+            if (AME::Drone::InRange(FVector::Distance(GetActorLocation(), FollowDestination(EngineerPawn)), Settings().CommandRange))
+                RequestFollow(ResponsibleController);
+            else FailRoute(EDroneRouteFailure::OutOfRange);
+        }
+        return; // Hold stationary until a route succeeds; never steer a stale path.
+    }
     const bool Following = FlightMode == EDroneFlightMode::Follow;
     const FVector Goal = Following ? FollowDestination(EngineerPawn) : CommandDestination;
     if (!AME::Drone::InRange(FVector::Distance(GetActorLocation(), Goal), Settings().CommandRange))
     {
         FailRoute(EDroneRouteFailure::OutOfRange); return;
     }
-    RouteAge += DeltaSeconds;
     if (Following && RouteAge >= Settings().FollowRepathSeconds
         && FVector::Distance(PlannedGoal, Goal) >= Settings().FollowRepathDistance)
     {

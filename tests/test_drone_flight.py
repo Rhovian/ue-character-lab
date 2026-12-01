@@ -22,8 +22,15 @@ int main() {
         for (bool engineer : {false, true}) {
             eligibility.EngineerCanAct = engineer;
             assert(eligibility.Allows(FlightControl::Direct) == drone);
-            assert(eligibility.Allows(FlightControl::Autonomous) == (drone && engineer));
+            for (auto control : {FlightControl::Autonomous, FlightControl::DirectEntry})
+                assert(eligibility.Allows(control) == (drone && engineer));
         }
+    }
+    // Continuous follow waits/retries even without target movement; one-shot never retries.
+    for (double elapsed : {0., .24, .25, 10.}) {
+        assert(RecoveryFor(RouteIntent::Reposition, elapsed, .25) == RouteRecovery::Stop);
+        assert(RecoveryFor(RouteIntent::Follow, elapsed, .25)
+            == (elapsed < .25 ? RouteRecovery::Wait : RouteRecovery::Replan));
     }
     const Point slope[] = {{0,0,0}, {100,0,0}, {100,100,50}};
     for (const auto& ground : slope) {

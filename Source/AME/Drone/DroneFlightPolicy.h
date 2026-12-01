@@ -7,7 +7,7 @@
 // collision, acceleration and braking, but no bounded blocked-command policy.
 namespace AME::Drone
 {
-enum class FlightControl { Autonomous, Direct };
+enum class FlightControl { Autonomous, DirectEntry, Direct };
 struct FlightEligibility
 {
     bool DroneCanAct = false;
@@ -37,6 +37,13 @@ inline Point AboveGround(Point Ground, double Height)
 inline bool AdvanceWaypoint(int Index, int Count, double Length, double Tolerance)
 {
     return Index + 1 < Count && Length <= Tolerance;
+}
+enum class RouteIntent { Follow, Reposition };
+enum class RouteRecovery { Stop, Wait, Replan };
+inline RouteRecovery RecoveryFor(RouteIntent Intent, double WaitingSeconds, double Interval)
+{
+    if (Intent == RouteIntent::Reposition) return RouteRecovery::Stop;
+    return WaitingSeconds >= Interval ? RouteRecovery::Replan : RouteRecovery::Wait;
 }
 enum class ProjectionUse { Route, HeightSample };
 enum class ProjectionAction { UseSurface, KeepCorner, FailRoute };

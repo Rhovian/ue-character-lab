@@ -6,7 +6,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "DroneTuning.h"
-#include "Core/AMEAbilitySystemComponent.h"
+#include "../Core/AMEAbilitySystemComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/Controller.h"
 #include "Net/UnrealNetwork.h"
@@ -148,7 +148,10 @@ bool ADroneCharacter::RequestFollow(AController* Requester)
         || FlightMode == EDroneFlightMode::Direct) return false;
     const FVector Target = FollowDestination(EngineerPawn);
     if (!AME::Drone::InRange(FVector::Distance(GetActorLocation(), Target), Settings().CommandRange)) return false;
-    if (!PlanGroundRoute(EngineerPawn, Target)) return false;
+    // Follow accepts a continuous intent, even if its current point is off-mesh.
+    // Retain waiting state on a retry so an unchanged failure does not spam logs.
+    if (FlightMode != EDroneFlightMode::FollowWaiting) FlightMode = EDroneFlightMode::Follow;
+    if (!PlanGroundRoute(EngineerPawn, Target)) return true;
     GetCharacterMovement()->SetMovementMode(MOVE_Flying);
     FlightMode = EDroneFlightMode::Follow;
     Progress.Reset(PointOf(GetActorLocation()), PointOf(CommandDestination));
@@ -160,9 +163,10 @@ bool ADroneCharacter::RequestReposition(AController* Requester, FVector Destinat
     if (!HasAuthority() || !IsAuthorized(Requester) || GetController()
         || FlightMode == EDroneFlightMode::Direct || !AME::Drone::InRange(
             FVector::Distance(GetActorLocation(), Destination), Settings().CommandRange)) return false;
+    // A one-shot command replaces Follow intent before querying: failure is terminal.
+    StopFlight(EDroneFlightMode::Reposition);
     if (!PlanGroundRoute(EngineerPawn, Destination)) return false;
     GetCharacterMovement()->SetMovementMode(MOVE_Flying);
-    StopFlight(EDroneFlightMode::Reposition);
     Progress.Reset(PointOf(GetActorLocation()), PointOf(Destination));
     return true;
 }
@@ -181,10 +185,11 @@ void ADroneCharacter::PossessedBy(AController* NewController)
 {
     Super::PossessedBy(NewController);
     if (!HasAuthority()) return;
-    // Entry currently requires a live pair through Core; retention in Direct is
-    // separately evaluated by Tick. Explicit intent avoids reading a mode we overwrite.
+    // Operator ruling: refuse new Direct entry after engineer defeat. Core must
+    // reject before Possess/cover changes; an already controlled drone is retained.
+    // Explicit entry intent is independent of the mode about to be overwritten.
     const bool Eligible = NewController == ResponsibleController
-        && CanFly(EngineerPawn, AME::Drone::FlightControl::Autonomous);
+        && CanFly(EngineerPawn, AME::Drone::FlightControl::DirectEntry);
     StopFlight(EDroneFlightMode::Hold); // Any possession suspends autonomous steering.
     if (Eligible)
     {
