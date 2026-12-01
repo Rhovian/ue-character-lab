@@ -1,7 +1,7 @@
 # Core #16: M1 API contract
 
 Status: A20 confirmed against `2443aed`; A10 requested the clarifications included below.
-Final relay/confirmation and implementation/build/runtime checks pending.
+Offline source implementation is present; final relay/confirmation and lead build/runtime checks pending.
 Base `745d3fc`; branch `pkg/core/16-gas-foundation`. Read-only seams inspected at A10 `ce9bb14`
 and A20 `2443aed`. Exploration only; GASP CMC and its hidden montage mannequin remain in place.
 
@@ -17,7 +17,9 @@ and A20 `2443aed`. Exploration only; GASP CMC and its hidden montage mannequin r
   A10 continues passing the explicit ASC to its ability/montage/trace path. Avatar `ACharacter::GetMesh()` is
   the hidden mannequin, never Mechanic Girl's visual mesh. Grant configured `StartupAbilities` only on authority.
 - `UAMEAttributeSet`: replicated `Health`, `MaxHealth`, `Energy`, `MaxEnergy`; GAS attribute getters;
-  rep-notify uses GAS notification macros. Server initialization uses component defaults (100 each).
+  rep-notify uses GAS notification macros. `GetVitals()` may return null before initial client subobject
+  replication; `CanAct()` fails closed until vitals exist. The server creates the actor-owned attribute set
+  and registers it with the ASC (UE requires an immediate actor Outer). Server initialization uses component defaults (100 each).
   Health/energy clamp to [0, max]; max is at least 1. Energy cost/cooldown abilities remain package-owned.
 - `UAMEAbilitySystemComponent::CanAct()` rejects dead/disabled actors; `CanAttack(SourceASC)` is the
   static `UAMEGameplayLibrary` wrapper used by A10's adapter; it additionally rejects `State.Cover`.
@@ -56,7 +58,7 @@ The operator ruled 5% through neutral block (2026-11-30); the 0.05 default remai
 
 Public AME dependencies: `GameplayAbilities`, `GameplayTags`, `GameplayTasks`, `CollisionsManager`,
 `StateTreeModule`, `GameplayStateTreeModule`, plus `EnhancedInput` and `InputCore` for the controller.
-`GameplayStateTree` will be explicitly enabled in CharacterLab.uproject. No Mover plugin is disabled.
+`GameplayStateTree` is explicitly enabled in CharacterLab.uproject. No Mover plugin is disabled.
 
 ## Drone bridge and controller (A20)
 
@@ -69,9 +71,12 @@ Add the shared ASC and native ability-system interface to the drone; Core owns n
 
 `UAMEPlayerControlComponent` attaches to `/Game/AME/Core/BP_AMEPlayerController`, a child of `PC_Sandbox`,
 so GASP's existing controller/camera/input behavior survives. This is the project controller's native layer.
-The lead configures separate Core combat/drone Enhanced Input contexts and actions on that component.
+The lead configures the A10 combat context, a Core direct-flight context, and a Core drone-command
+context on that component. Command context stays present; flight context is added only during direct control.
+Radial selection uses a non-consuming action; opening the menu balances controller look suppression until
+release/cancel/cleanup, preserving pre-existing ignore-look state.
 Core references A10-owned `/Game/AME/Engineer/Input/IA_EngineerLight`, `IA_EngineerHeavy` and
-`IMC_EngineerCombat` (full paths in editor handback). Core binds light/heavy actions to configured GAS ability classes, radial press/select/release to a small
+`IMC_EngineerCombat` (full paths in editor handback). `AAMEHUD` draws minimal greybox radial labels/highlight while the command is held. Core binds light/heavy actions to configured GAS ability classes, radial press/select/release to a small
 Follow/Reposition/Direct menu (while direct: return), drone movement to `FlightInput`, and drone look locally.
 It adds/removes only its own contexts; no GASP input asset is edited. Device mappings are lead-authored assets.
 
@@ -98,4 +103,4 @@ UHT/build, GAS replication, montage actor info, possession, crouch restoration, 
 Lead builds Core plus rebound A10/A20 with `scripts/editor.sh restart`, checks AME load and README locomotion,
 then runs authority/duplicate lethal hit/block chip/defeat tests and drone follow/reposition/direct/return,
 failed handoff and drone-loss cases on server and owning client. Record observed results separately from
-operator M1 playtests. Binary authoring steps and exact reservations will accompany implementation handback.
+operator M1 playtests. See `editor-handback.md` for audited manual authoring steps and exact reservations.

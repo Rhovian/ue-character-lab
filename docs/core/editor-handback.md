@@ -1,0 +1,121 @@
+# Core #16: lead editor/build request
+
+Worker stays offline. No Unreal build, PIE, binary authoring or device tests have run.
+Use branch `pkg/core/16-gas-foundation`; exact frozen source SHA goes in the Niles report.
+Dependencies: A10 rebind of `CanAttack`/`ApplyHit`, A20 rebind of the native drone/ASC interfaces.
+Core alone has no compile-time dependency on either package's source.
+
+## Slot and reservations
+
+Only the lead drives the separate editor checkout. Follow the existing source review/build-batch and
+`editor/core/16-gas-foundation` asset-session procedure. Verify local LFS backup before saves.
+Request these exact Core paths, all `.uasset`:
+
+- `/Game/AME/Core/BP_AMEGameMode`
+- `/Game/AME/Core/BP_AMEPlayerController`
+- `/Game/AME/Core/Input/IMC_DroneCommands`
+- `/Game/AME/Core/Input/IMC_DroneFlight`
+- `/Game/AME/Core/Input/IA_DroneRadial`
+- `/Game/AME/Core/Input/IA_DroneSelect`
+- `/Game/AME/Core/Input/IA_DroneMove`
+- `/Game/AME/Core/Input/IA_DroneLift`
+- `/Game/AME/Core/Input/IA_DroneLook`
+
+References requiring A10's coordinated asset slot (Core does not author them):
+`/Game/AME/Engineer/BP_Engineer_CMC`, `/Game/AME/Engineer/Input/IA_EngineerLight`,
+`/Game/AME/Engineer/Input/IA_EngineerHeavy`, `/Game/AME/Engineer/Input/IMC_EngineerCombat`, and
+`/Game/AME/Combat/Fixtures/BP_TrainingTarget_M1`. A20 supplies its drone fixture and StateTree assets.
+The lead alone owns `/Game/AME/Test/L_Greybox` and records any saved actor/external-actor paths.
+Do not write `DefaultLevel`, `PC_Sandbox`, `GM_Sandbox`, GASP or purchased assets.
+
+## Audited manual authoring steps
+
+No Python script is requested. The following are editor UI/Blueprint operations, not guessed Python APIs.
+Audit basis (read-only, 2026-11-30): `/Users/tp/code/ue-character-lab/Intermediate/PythonStub/unreal.py`
+and the installed UE 5.8 headers. New AME reflected classes cannot appear in the old stub before the first
+successful build: compare regenerated metadata with the named UPROPERTY/UFUNCTION declarations before
+using them in any later editor automation. Do not substitute direct instance property writes for defaults.
+
+| Requested edit | Audit and editability |
+| --- | --- |
+| Input action Value Type, Consume Input, Accumulation Behavior | Stub `InputAction` line 471299; `InputAction.h` `ValueType`, `bConsumeInput`, `AccumulationBehavior` are EditAnywhere. Action data asset defaults, not a pawn instance. |
+| Mapping rows and modifiers | Stub `InputMappingContext` line 471440, `EnhancedActionKeyMapping` 115949 onward. Use UI mapping rows (UE 5.8 DefaultKeyMappings), not deprecated `mappings` assignment. `InputModifierNegate` 471657 X/Y/Z and `InputModifierSwizzleAxis` 471884 Order are read/write; `InputModifierScalar` 471772 Scalar and `InputModifierDeadZone` 471568 thresholds/type are read/write. `InputModifierScaleByDeltaTime` 471805 exists and has no extra properties. |
+| Game mode pawn/controller/HUD defaults | Stub `GameModeBase` 606641; `GameModeBase.h` `DefaultPawnClass`, `PlayerControllerClass`, `HUDClass` are EditAnywhere. Set on new child CDO only. |
+| Greybox GameMode Override | Stub `WorldSettings` 626919 `default_game_mode`; `WorldSettings.h` `DefaultGameMode` is EditAnywhere. Lead owns this level write. |
+| Actor replication | Stub `Actor` editor property `replicates`; use pawn/fixture Class Defaults. Required for component/attribute replication. |
+| Core component settings | `AMEPlayerControlComponent.h` contexts/actions/ability classes/range and `AMEAbilitySystemComponent.h` initial maxima/team/startup abilities are EditDefaultsOnly. Set component templates in new child Blueprints; do not write instances. |
+| Runtime registration/commands/damage | New declarations in `AMEPlayerControlComponent.h` and `AMEGameplayLibrary.h`: BlueprintCallable with server guard. Use `RegisterDrone` after both actors BeginPlay on authority. Never write Engineer/Drone references, health or flight state directly. |
+
+1. After the lead's build window, create `BP_AMEPlayerController` as a child of `/Game/Blueprints/PC_Sandbox`.
+   Add one `AMEPlayerControlComponent`. Preserve inherited camera/controller graphs and EnhancedInput setup.
+   Create `BP_AMEGameMode` from `AAMEGameMode`, whose native default subobjects include the collision master
+   and whose HUD class defaults to `AAMEHUD`. Select the project controller and A10 engineer classes.
+2. In the A10 engineer slot, add one shared ASC, enable pawn replication, set TeamId=0, startup abilities to
+   A10 light/heavy native classes, initial max health=100. Keep `GetMesh()` as hidden mannequin and A10's
+   always-refresh-pose setting. Passive training target gets one shared ASC, replication, TeamId=1.
+   A20 adds its shared ASC natively, returns it through IAbilitySystemInterface, and defaults to TeamId=0.
+   Set health/energy maxima on component defaults if tuning differs; startup current values equal maxima.
+3. Configure the controller component's CombatContext/LightAction/HeavyAction to the three A10 paths above,
+   and LightAbility/HeavyAbility to A10's native ability classes. Core does not duplicate A10 input assets.
+4. Create Boolean `IA_DroneRadial`, Axis2D `IA_DroneSelect`, Axis2D `IA_DroneMove`, Axis1D `IA_DroneLift`,
+   Axis2D `IA_DroneLook`. No hold/pulse triggers: radial uses Started/Completed/Canceled; combat once per
+   Started; movement/look/select use Triggered. Set Select Consume Input=false; all others true.
+   Move and Lift use Cumulative accumulation, so opposite keys cancel and diagonals combine.
+5. `IMC_DroneCommands`: Radial = keyboard V and gamepad D-pad Down. Select = Mouse XY 2D and gamepad
+   Right 2D Axis, with stick dead zone 0.2–1. Selection is based on the latest direction above the dead zone;
+   left follows, right repositions, either vertical sector takes direct control. During flight, release returns.
+   Verify V/D-pad Down are free in the actual GASP setup before saving; if they conflict, record the replacement
+   key in evidence. Core installs this context at priority 20 with non-consuming Select; opening the menu
+   temporarily suppresses controller look, and release/cancel/cleanup balances that suppression.
+6. `IMC_DroneFlight`: Move = W/S swizzled YXZ (S negated), A/D along X (A negated), gamepad Left 2D Axis
+   with 0.2–1 dead zone. Lift = Space +1 / Left Ctrl -1, gamepad Right Trigger Axis +1 / Left Trigger Axis -1.
+   Look = Mouse XY 2D; gamepad Right 2D Axis with dead zone, Scalar 90 and Scale By Delta Time on the gamepad
+   row only (degrees/sec proposal). Verify pitch direction with the operator. Assign DroneContext to this
+   asset, CommandContext to Commands. Flight exists at priority 10 only during direct possession; combat at
+   priority 1 only outside flight. Keep GASP context intact. Ensure Menu Select receives input before Flight
+   Look consumes it; verify no duplicate flight/look handlers from inherited PC_Sandbox graphs.
+7. On authority, after engineer possession and the A20 drone's BeginPlay, get the controller's Core component
+   and call `RegisterDrone` with that specific server fixture. Use a level Blueprint reference or the existing
+   package fixture initialization, never a client-supplied actor. Assert true. RegisterDrone is setup, not an RPC.
+   Only change greybox World Settings to BP_AMEGameMode. No whole-level regeneration is needed.
+
+## Build and runtime acceptance
+
+Prerequisites: source and dependencies reviewed; intended Core/A10/A20 SHAs in lead checkout; editor closed
+or safely handed back; port 8000 available; exact above paths reserved; no unrelated dirty assets.
+The lead runs `scripts/editor.sh restart` once for the batch (full UBT, no hot reload/Live Coding).
+On failure preserve output/log and diagnose before any retry. Record engine/module load results and SHA.
+
+Then run each case in standalone/listen-server PIE and with an owning client plus a simulated observer where
+relevant. Capture a small log/table under ignored `runs/core/16/` including each assertion/observation.
+Use only authority-side Blueprint fixture events to invoke trusted damage and registration, not client targets.
+Timebox each PIE session to 120 seconds, stop PIE after each case or on errors, and save no throwaway runtime
+fixture mutations. A normal short operator input session may be separately scheduled and recorded.
+
+- README DefaultLevel smoke: AME loaded; CMC mannequin with Mechanic Girl; walk/run/sprint/crouch/traverse.
+  This checks the untouched baseline. Repeat locomotion on the project engineer in greybox to check the overlay.
+- ASC: exactly one per pawn; Health/MaxHealth and Energy/MaxEnergy agree server/client after initial replication.
+  `AbilityActorInfo` owner/avatar are pawn; mesh is `ACharacter::GetMesh()`. Check before and after handoffs.
+  Owner can request A10 abilities; only server grants/executes and traces. Client calling ApplyDamage returns false.
+- Damage: source team0, target team1 with Health=100. Unblocked 40 leaves 60; Blocking tag + 40 at default .05
+  leaves 58. Friendly/self/invalid-source hits leave health unchanged; chip overrides 0 and 1 give 0 and 40.
+  A target-side GAS application veto returns false. Two lethal server hits yield exactly one OnDefeated event,
+  State.Defeated on server/owner/observer, Health=0, attack rejection, and canceled active abilities. Lower max
+  health/energy through a trusted GE and verify current clamps; healing a defeated actor does not revive it.
+- Input: mouse/keyboard and gamepad each trigger one light/heavy activation per press. Ordinary look and movement
+  work while menu closed. Hold command → visible labels/highlight → select each direction → release sends only
+  the chosen enum. Cancel and release restore look; an existing ignore-look state stays ignored. No flight mappings
+  consume engineer locomotion. Returning removes flight input; no duplicate controller/GASP look or movement.
+- Drone: RegisterDrone true; Follow and Reposition arrive at A20's existing validated entry points. Reposition
+  derives from server view, rejects destinations outside A20 range; no client actor/destination RPC exists.
+  Direct stops autonomous steering, stops/crouches engineer and holds even when crouch cannot fit. Test initially
+  standing and already crouched, non-default movement state, and a crouch-denied case. Return possesses engineer,
+  restores saved mode/crouch intent, removes only Core's cover tag contribution and explicitly RequestFollow.
+- Failure/loss: drone already controlled rejects direct without changing engineer state; forced possession failure,
+  external unpossession, drone defeat and drone destruction during flight all restore the live engineer safely.
+  Engineer loss while flying unpossesses drone without repossessing a defeated/destroyed engineer. Cover/look
+  state clears on controller cleanup. A20 must gate its steering/input against dead/disabled pair state.
+
+Operator playtests remain separate: engineer locomotion/attack feel, readable radial controls with both devices,
+direct drone flight around obstacles, return while standing/crouched, and drone loss/cover fallback. Build,
+agent runtime observations, cross-family review and operator acceptance must be recorded independently.

@@ -136,6 +136,10 @@
     {
       "Name": "GameplayInteractions",
       "Enabled": true
+    },
+    {
+      "Name": "GameplayStateTree",
+      "Enabled": true
     }
   ]
 }
