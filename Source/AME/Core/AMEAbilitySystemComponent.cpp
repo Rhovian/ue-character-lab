@@ -64,12 +64,13 @@ UAMEAttributeSet* UAMEAbilitySystemComponent::GetVitals() const
 bool UAMEAbilitySystemComponent::IsDefeated() const
 {
     const auto* Vitals = GetVitals();
-    return !Vitals || Defeat.IsDefeated() || HasMatchingGameplayTag(AMETags::Defeated) || Vitals->GetHealth() <= 0;
+    return Defeat.IsDefeated() || HasMatchingGameplayTag(AMETags::Defeated)
+        || (Vitals && Vitals->GetHealth() <= 0);
 }
 
 bool UAMEAbilitySystemComponent::CanAct() const
 {
-    return !IsDefeated() && !HasMatchingGameplayTag(AMETags::Disabled);
+    return GetVitals() && !IsDefeated() && !HasMatchingGameplayTag(AMETags::Disabled);
 }
 
 void UAMEAbilitySystemComponent::HealthChanged(const FOnAttributeChangeData& Data)

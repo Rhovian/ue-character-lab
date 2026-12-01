@@ -18,10 +18,13 @@ bool UAMEGameplayLibrary::ApplyDamage(UAbilitySystemComponent* SourceASC, const 
     auto* Target = UAMEAbilitySystemComponent::Find(Hit.GetActor());
     if (!IsValid(Source) || !IsValid(Target) || !IsValid(Source->GetAvatarActor())
         || !IsValid(Target->GetAvatarActor())) return false;
-    const float Amount = AME::Core::DamageAmount(Source->GetAvatarActor()->HasAuthority()
-        && Target->GetAvatarActor()->HasAuthority(), CanAttack(Source), !Target->IsDefeated(),
-        Source == Target || Source->TeamId == Target->TeamId, RawDamage,
-        Target->HasMatchingGameplayTag(AMETags::Blocking), BlockChipFraction);
+    const bool Authority = Source->GetAvatarActor()->HasAuthority() && Target->GetAvatarActor()->HasAuthority();
+    const bool SourceCanAct = CanAttack(Source);
+    const bool TargetAlive = Target->GetVitals() && !Target->IsDefeated();
+    const bool SameTeamOrSelf = Source == Target || Source->TeamId == Target->TeamId;
+    const bool Blocking = Target->HasMatchingGameplayTag(AMETags::Blocking);
+    const float Amount = AME::Core::DamageAmount(Authority, SourceCanAct, TargetAlive,
+        SameTeamOrSelf, RawDamage, Blocking, BlockChipFraction);
     if (Amount <= 0) return false;
     FGameplayEffectContextHandle Context = Source->MakeEffectContext();
     Context.AddHitResult(Hit, true);

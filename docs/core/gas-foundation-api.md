@@ -1,9 +1,11 @@
 # Core #16: M1 API contract
 
-Status: A20 confirmed against `2443aed`; A10 requested the clarifications included below.
-Offline source implementation is present; final relay/confirmation and lead build/runtime checks pending.
-Base `745d3fc`; branch `pkg/core/16-gas-foundation`. Read-only seams inspected at A10 `ce9bb14`
-and A20 `2443aed`. Exploration only; GASP CMC and its hidden montage mannequin remain in place.
+Status: A10 rebound at `2baca07` and A20 rebound at `87fda5d` confirm the original shared contract,
+with the lead's cross-family review verifying their call sites. Review follow-up adds `GetCommandRange()`
+to the drone interface; the lead has relayed this extension to A20, whose updated override/confirmation is pending.
+Offline source implementation is present; lead build/runtime checks remain pending.
+Base `745d3fc`; branch `pkg/core/16-gas-foundation`. Exploration only; GASP CMC and its hidden montage
+mannequin remain in place. Initial read-only seam inspection used A10 `ce9bb14` and A20 `2443aed`.
 
 ## GAS and damage (A10; also drone and passive enemy fixtures)
 
@@ -18,7 +20,8 @@ and A20 `2443aed`. Exploration only; GASP CMC and its hidden montage mannequin r
   the hidden mannequin, never Mechanic Girl's visual mesh. Grant configured `StartupAbilities` only on authority.
 - `UAMEAttributeSet`: replicated `Health`, `MaxHealth`, `Energy`, `MaxEnergy`; GAS attribute getters;
   rep-notify uses GAS notification macros. `GetVitals()` may return null before initial client subobject
-  replication; `CanAct()` fails closed until vitals exist. The server creates the actor-owned attribute set
+  replication; `CanAct()` fails closed until vitals exist. `IsDefeated()` does not infer defeat from missing
+  vitals: it reports only a latched defeat, the defeat tag, or an available Health value at/below zero. The server creates the actor-owned attribute set
   and registers it with the ASC (UE requires an immediate actor Outer). Server initialization uses component defaults (100 each).
   Health/energy clamp to [0, max]; max is at least 1. Energy cost/cooldown abilities remain package-owned.
 - `UAMEAbilitySystemComponent::CanAct()` rejects dead/disabled actors; `CanAttack(SourceASC)` is the
@@ -58,15 +61,22 @@ The operator ruled 5% through neutral block (2026-11-30); the 0.05 default remai
 
 Public AME dependencies: `GameplayAbilities`, `GameplayTags`, `GameplayTasks`, `CollisionsManager`,
 `StateTreeModule`, `GameplayStateTreeModule`, plus `EnhancedInput` and `InputCore` for the controller.
+`CollisionsManager` must stay public for **A10's ACF blade trace component**, as well as Core's game-mode
+collision master. It transitively brings ACF's `AscentGASRuntime` and `AscentTeams`; A10 disables ACF's
+auto-damage and continues using Core/GAS as the damage authority.
 `GameplayStateTree` is explicitly enabled in CharacterLab.uproject. No Mover plugin is disabled.
 
 ## Drone bridge and controller (A20)
 
 `IAMEDroneControl` (`Core/AMEDroneControl.h`) is a native interface implemented by `ADroneCharacter`.
-Its four pure virtual functions match existing A20 signatures exactly:
+Its four original pure virtual functions match existing A20 signatures exactly:
 `bool InitializeFlight(AController*, APawn*)`, `bool RequestFollow(AController*)`,
 `bool RequestReposition(AController*, FVector)`, `void FlightInput(FVector)`.
 A20 marks existing methods `virtual ... override`; no alternate flight implementation or Core dependency on Drone.
+Review follow-up adds `float GetCommandRange() const`: A20 returns `Settings().CommandRange`, so Core does
+not maintain a second range setting. This is a trusted C++ query, not an RPC; Core rejects non-finite/non-positive
+range and projects the view-derived point inside that drone-centered sphere (1 cm inward for roundoff).
+A20's existing RequestReposition remains the final server validator; the new getter does not bypass it.
 Add the shared ASC and native ability-system interface to the drone; Core owns no Drone source files.
 
 `UAMEPlayerControlComponent` attaches to `/Game/AME/Core/BP_AMEPlayerController`, a child of `PC_Sandbox`,
@@ -84,12 +94,16 @@ Trusted server setup: while possessing the engineer, call
 `RegisterDrone(APawn* Drone)` on the controller component. It validates both shared live ASCs, calls
 `InitializeFlight(Controller, Engineer)`, and remembers that exact pair. No client can register arbitrary pawns.
 Player command RPC payload is only `EAMEDroneCommand`; no actor, damage or destination supplied by clients.
-Follow and reposition forward to A20's existing validated functions. Reposition derives a bounded destination
-from the server controller view (visibility trace). Direct control saves engineer crouch/movement state,
+Follow and reposition forward to A20's existing validated functions. Reposition derives a destination
+from the server controller view (visibility trace), then clamps it to the drone-centered command range.
+Direct control saves engineer crouch/movement state,
 stops movement, requests crouch (holding in place even if it fails), adds `State.Cover`, then possesses drone.
 Returning first possesses the saved engineer, restores its prior state, removes cover, then explicitly calls
-`RequestFollow(Controller)`. Failed possession, external unpossession, drone destruction/defeat and controller
-cleanup use the same recovery path. If engineer is destroyed/defeated, restore state safely without repossessing
+`RequestFollow(Controller)`. Failed possession, external unpossession and drone destruction/defeat use the
+same recovery path. Controller cleanup restores movement/crouch/cover/look state without re-possessing or
+resuming autonomy. The authority Tick watchdog handles loss/external unpossession, alongside the synchronous
+failed-possession check. Engineer is server-only controller state; only the Drone reference replicates to the owner.
+If engineer is destroyed/defeated, restore state safely without repossessing
 it; drone stops through A20 unpossession. No respawn policy is invented here.
 
 `AAMEGameMode` hosts `UACMCollisionsMasterComponent`; lead creates `/Game/AME/Core/BP_AMEGameMode`
@@ -98,9 +112,10 @@ Settings; `DefaultLevel` and purchased/GASP assets remain the locomotion baselin
 
 ## Acceptance and lead queue
 
-Both workers must confirm this contract before implementation is considered final. Offline checks cannot prove
+The original contract has been confirmed through both package rebinds above; A20 must implement/confirm the
+review follow-up getter before its dependent build. Offline checks cannot prove
 UHT/build, GAS replication, montage actor info, possession, crouch restoration, device input or locomotion.
-Lead builds Core plus rebound A10/A20 with `scripts/editor.sh restart`, checks AME load and README locomotion,
-then runs authority/duplicate lethal hit/block chip/defeat tests and drone follow/reposition/direct/return,
+Lead builds the reviewed Core and rebound packages using its scheduled build queue and
+`scripts/editor.sh restart`, checks AME load and README locomotion, then runs authority/duplicate lethal hit/block chip/defeat tests and drone follow/reposition/direct/return,
 failed handoff and drone-loss cases on server and owning client. Record observed results separately from
 operator M1 playtests. See `editor-handback.md` for audited manual authoring steps and exact reservations.

@@ -4,12 +4,6 @@
 #include "AttributeSet.h"
 #include "AMEAttributeSet.generated.h"
 
-#define AME_ATTRIBUTE_ACCESSORS(Name) \
-    GAMEPLAYATTRIBUTE_PROPERTY_GETTER(UAMEAttributeSet, Name) \
-    GAMEPLAYATTRIBUTE_VALUE_GETTER(Name) \
-    GAMEPLAYATTRIBUTE_VALUE_SETTER(Name) \
-    GAMEPLAYATTRIBUTE_VALUE_INITTER(Name)
-
 UCLASS()
 class AME_API UAMEAttributeSet : public UAttributeSet
 {
@@ -23,16 +17,16 @@ public:
 
     UPROPERTY(BlueprintReadOnly, ReplicatedUsing=OnRep_Health, Category="AME|Vitals")
     FGameplayAttributeData Health;
-    AME_ATTRIBUTE_ACCESSORS(Health)
+    ATTRIBUTE_ACCESSORS_BASIC(UAMEAttributeSet, Health)
     UPROPERTY(BlueprintReadOnly, ReplicatedUsing=OnRep_MaxHealth, Category="AME|Vitals")
     FGameplayAttributeData MaxHealth;
-    AME_ATTRIBUTE_ACCESSORS(MaxHealth)
+    ATTRIBUTE_ACCESSORS_BASIC(UAMEAttributeSet, MaxHealth)
     UPROPERTY(BlueprintReadOnly, ReplicatedUsing=OnRep_Energy, Category="AME|Vitals")
     FGameplayAttributeData Energy;
-    AME_ATTRIBUTE_ACCESSORS(Energy)
+    ATTRIBUTE_ACCESSORS_BASIC(UAMEAttributeSet, Energy)
     UPROPERTY(BlueprintReadOnly, ReplicatedUsing=OnRep_MaxEnergy, Category="AME|Vitals")
     FGameplayAttributeData MaxEnergy;
-    AME_ATTRIBUTE_ACCESSORS(MaxEnergy)
+    ATTRIBUTE_ACCESSORS_BASIC(UAMEAttributeSet, MaxEnergy)
 
 private:
     void Clamp(const FGameplayAttribute& Attribute, float& Value) const;
@@ -41,5 +35,3 @@ private:
     UFUNCTION() void OnRep_Energy(const FGameplayAttributeData& OldValue);
     UFUNCTION() void OnRep_MaxEnergy(const FGameplayAttributeData& OldValue);
 };
-
-#undef AME_ATTRIBUTE_ACCESSORS

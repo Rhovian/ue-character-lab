@@ -19,6 +19,8 @@ class AME_API IAMEDroneControl
 public:
     virtual bool InitializeFlight(AController* Responsible, APawn* Engineer) = 0;
     virtual bool RequestFollow(AController* Requester) = 0;
+    // A20 owns the tuning; Core uses this same drone-centered range for server aim projection.
+    virtual float GetCommandRange() const = 0;
     virtual bool RequestReposition(AController* Requester, FVector Destination) = 0;
     virtual void FlightInput(FVector WorldInput) = 0;
 };

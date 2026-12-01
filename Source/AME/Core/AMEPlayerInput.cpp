@@ -85,9 +85,11 @@ void UAMEPlayerControlComponent::Heavy(const FInputActionValue& Value) { Attack(
 
 void UAMEPlayerControlComponent::RadialStart(const FInputActionValue& Value)
 {
+    APlayerController* PC = Controller();
+    if (!PC) return;
     bRadialOpen = true;
-    if (!bLookSuppressed) { Controller()->SetIgnoreLookInput(true); bLookSuppressed = true; }
-    RadialSelection = Controller()->GetPawn() == Drone ? EAMEDroneCommand::Return : EAMEDroneCommand::Follow;
+    if (!bLookSuppressed) { PC->SetIgnoreLookInput(true); bLookSuppressed = true; }
+    RadialSelection = PC->GetPawn() == Drone ? EAMEDroneCommand::Return : EAMEDroneCommand::Follow;
 }
 
 void UAMEPlayerControlComponent::RadialSelect(const FInputActionValue& Value)

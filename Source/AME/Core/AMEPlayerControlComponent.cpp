@@ -5,6 +5,7 @@
 #include "AMEGameplayTags.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "Net/UnrealNetwork.h"
 
@@ -41,13 +42,10 @@ bool UAMEPlayerControlComponent::RegisterDrone(APawn* Pawn)
     auto* DroneASC = UAMEAbilitySystemComponent::Find(Pawn);
     if (!PC || !PC->HasAuthority() || IsValid(Drone) || !Cast<ACharacter>(Current) || Current == Pawn
         || !Bridge || !EngineerASC || !DroneASC || !EngineerASC->CanAct() || !DroneASC->CanAct()
-        || EngineerASC->TeamId != DroneASC->TeamId || !Bridge->InitializeFlight(PC, Current)) return false;
+        || EngineerASC->TeamId != DroneASC->TeamId) return false;
+    if (!Bridge->InitializeFlight(PC, Current)) return false;
     Engineer = Current;
     Drone = Pawn;
-    Engineer->OnDestroyed.AddUniqueDynamic(this, &UAMEPlayerControlComponent::PawnLost);
-    Drone->OnDestroyed.AddUniqueDynamic(this, &UAMEPlayerControlComponent::PawnLost);
-    EngineerASC->OnDefeated.AddUniqueDynamic(this, &UAMEPlayerControlComponent::PawnLost);
-    DroneASC->OnDefeated.AddUniqueDynamic(this, &UAMEPlayerControlComponent::PawnLost);
     return true;
 }
 
@@ -72,18 +70,25 @@ void UAMEPlayerControlComponent::ServerDroneCommand_Implementation(EAMEDroneComm
         break;
     case EAMEDroneCommand::Reposition:
     {
-        if (!FMath::IsFinite(RepositionRange) || RepositionRange <= 0) return;
+        const float Range = Bridge->GetCommandRange();
+        if (!FMath::IsFinite(Range) || Range <= 0) return;
         FVector Origin;
         FRotator Rotation;
         PC->GetPlayerViewPoint(Origin, Rotation);
         if (Origin.ContainsNaN() || Rotation.ContainsNaN()) return;
-        const FVector End = Origin + Rotation.Vector() * RepositionRange;
+        const FVector DroneOrigin = Drone->GetActorLocation();
+        if (DroneOrigin.ContainsNaN()) return;
+        const FVector End = Origin + Rotation.Vector() * (FVector::Distance(Origin, DroneOrigin) + Range);
         FHitResult Hit;
         FCollisionQueryParams Query(SCENE_QUERY_STAT(AMEDroneReposition), false, Engineer);
         Query.AddIgnoredActor(Drone);
         GetWorld()->LineTraceSingleByChannel(Hit, Origin, End, ECC_Visibility, Query);
-        // Destination comes from the server view. A20 rechecks finiteness and distance from drone.
-        Bridge->RequestReposition(PC, Hit.bBlockingHit ? Hit.ImpactPoint : End);
+        const FVector Candidate = Hit.bBlockingHit ? Hit.ImpactPoint : End;
+        // UE 5.8 Math/Vector.h GetClampedToMaxSize performs the sphere projection.
+        // Leave 1 cm inside A20's bound to avoid roundoff rejecting a projected boundary point.
+        const FVector Destination = DroneOrigin + (Candidate - DroneOrigin).GetClampedToMaxSize(
+            FMath::Max(0.f, Range - 1.f));
+        Bridge->RequestReposition(PC, Destination);
         break;
     }
     case EAMEDroneCommand::Direct: BeginDirect(); break;
@@ -103,34 +108,37 @@ void UAMEPlayerControlComponent::BeginDirect()
     SavedMovementMode = Movement->MovementMode;
     SavedCustomMode = Movement->CustomMovementMode;
     bCoverApplied = true;
-    {
-        TGuardValue<bool> HandoffGuard(bHandoffInProgress, true);
-        Movement->StopMovementImmediately();
-        Character->Crouch();
-        // Character::Crouch sets intent; CMC::Crouch performs the capsule test now, before we hold movement.
-        Movement->Crouch(false);
-        Movement->DisableMovement();
-        UAMEAbilitySystemComponent::Find(Engineer)->AddLooseGameplayTag(AMETags::Cover, 1,
-            EGameplayTagReplicationState::TagAndCountToAll);
-        if (!bRecoveryRequested && PairAlive()) PC->Possess(Drone);
-    }
-    if (bRecoveryRequested || PC->GetPawn() != Drone || !PairAlive()) RecoverEngineer();
+    Movement->StopMovementImmediately();
+    Character->Crouch();
+    // Character::Crouch sets intent; CMC::Crouch performs the capsule test now, before we hold movement.
+    Movement->Crouch(false);
+    Movement->DisableMovement();
+    UAMEAbilitySystemComponent::Find(Engineer)->AddLooseGameplayTag(AMETags::Cover, 1,
+        EGameplayTagReplicationState::TagAndCountToAll);
+    if (PairAlive()) PC->Possess(Drone);
+    if (PC->GetPawn() != Drone || !PairAlive()) RecoverEngineer();
 }
 
 void UAMEPlayerControlComponent::RecoverEngineer()
 {
     APlayerController* PC = Controller();
     if (!PC || !PC->HasAuthority() || !bCoverApplied || bRecovering) return;
-    // Defer loss callbacks until Possess finishes changing its pawn; then consume recovery once.
-    if (bHandoffInProgress) { bRecoveryRequested = true; return; }
-    bRecoveryRequested = false;
     TGuardValue<bool> RecoveryGuard(bRecovering, true);
-    bCoverApplied = false;
     auto* ASC = UAMEAbilitySystemComponent::Find(Engineer);
     const bool EngineerAlive = ASC && !ASC->IsDefeated();
     if (PC->GetPawn() == Drone) PC->UnPossess();
     if (EngineerAlive && (!Engineer->GetController() || Engineer->GetController() == PC))
         PC->Possess(Engineer);
+    RestoreEngineerState();
+    if (ASC && ASC->IsDefeated() && PC->GetPawn() == Engineer) PC->UnPossess();
+    if (PairAlive() && PC->GetPawn() == Engineer)
+        if (auto* Bridge = Cast<IAMEDroneControl>(Drone)) Bridge->RequestFollow(PC);
+}
+
+void UAMEPlayerControlComponent::RestoreEngineerState()
+{
+    if (!GetOwner()->HasAuthority() || !bCoverApplied) return;
+    bCoverApplied = false;
     if (auto* Character = Cast<ACharacter>(Engineer); IsValid(Character))
     {
         auto* Movement = Character->GetCharacterMovement();
@@ -140,15 +148,8 @@ void UAMEPlayerControlComponent::RecoverEngineer()
         else Movement->UnCrouch(false);
         Movement->bWantsToCrouch = bWantedCrouch;
     }
-    if (ASC && ASC->IsDefeated() && PC->GetPawn() == Engineer) PC->UnPossess();
-    if (ASC) ASC->RemoveLooseGameplayTag(AMETags::Cover, 1, EGameplayTagReplicationState::TagAndCountToAll);
-    if (PairAlive() && PC->GetPawn() == Engineer)
-        if (auto* Bridge = Cast<IAMEDroneControl>(Drone)) Bridge->RequestFollow(PC);
-}
-
-void UAMEPlayerControlComponent::PawnLost(AActor* Actor)
-{
-    RecoverEngineer();
+    if (auto* ASC = UAMEAbilitySystemComponent::Find(Engineer))
+        ASC->RemoveLooseGameplayTag(AMETags::Cover, 1, EGameplayTagReplicationState::TagAndCountToAll);
 }
 
 void UAMEPlayerControlComponent::TickComponent(float DeltaTime, ELevelTick TickType,
@@ -163,14 +164,8 @@ void UAMEPlayerControlComponent::TickComponent(float DeltaTime, ELevelTick TickT
 
 void UAMEPlayerControlComponent::EndPlay(const EEndPlayReason::Type Reason)
 {
-    RecoverEngineer();
-    for (APawn* Pawn : { Engineer.Get(), Drone.Get() })
-    {
-        if (!IsValid(Pawn)) continue;
-        Pawn->OnDestroyed.RemoveDynamic(this, &UAMEPlayerControlComponent::PawnLost);
-        if (auto* ASC = UAMEAbilitySystemComponent::Find(Pawn))
-            ASC->OnDefeated.RemoveDynamic(this, &UAMEPlayerControlComponent::PawnLost);
-    }
+    // Teardown restores state without starting a new possession or autonomy command.
+    RestoreEngineerState();
     ClearLocalInput();
     Super::EndPlay(Reason);
 }
@@ -178,6 +173,5 @@ void UAMEPlayerControlComponent::EndPlay(const EEndPlayReason::Type Reason)
 void UAMEPlayerControlComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
-    DOREPLIFETIME(UAMEPlayerControlComponent, Engineer);
-    DOREPLIFETIME(UAMEPlayerControlComponent, Drone);
+    DOREPLIFETIME_CONDITION(UAMEPlayerControlComponent, Drone, COND_OwnerOnly);
 }

@@ -3,7 +3,10 @@
 Worker stays offline. No Unreal build, PIE, binary authoring or device tests have run.
 Use branch `pkg/core/16-gas-foundation`; exact frozen source SHA goes in the Niles report.
 Dependencies: A10 rebind of `CanAttack`/`ApplyHit`, A20 rebind of the native drone/ASC interfaces.
-Core alone has no compile-time dependency on either package's source.
+Core alone has no compile-time dependency on either package's source. Review follow-up extends
+IAMEDroneControl with GetCommandRange; A20 must provide the getter before its dependent build.
+Keep CollisionsManager public for A10's ACF
+blade trace classes and Core's game-mode collision master (transitive ACF AscentGASRuntime/AscentTeams).
 
 ## Slot and reservations
 
@@ -43,7 +46,7 @@ using them in any later editor automation. Do not substitute direct instance pro
 | Game mode pawn/controller/HUD defaults | Stub `GameModeBase` 606641; `GameModeBase.h` `DefaultPawnClass`, `PlayerControllerClass`, `HUDClass` are EditAnywhere. Set on new child CDO only. |
 | Greybox GameMode Override | Stub `WorldSettings` 626919 `default_game_mode`; `WorldSettings.h` `DefaultGameMode` is EditAnywhere. Lead owns this level write. |
 | Actor replication | Stub `Actor` editor property `replicates`; use pawn/fixture Class Defaults. Required for component/attribute replication. |
-| Core component settings | `AMEPlayerControlComponent.h` contexts/actions/ability classes/range and `AMEAbilitySystemComponent.h` initial maxima/team/startup abilities are EditDefaultsOnly. Set component templates in new child Blueprints; do not write instances. |
+| Core component settings | `AMEPlayerControlComponent.h` contexts/actions/ability classes and `AMEAbilitySystemComponent.h` initial maxima/team/startup abilities are EditDefaultsOnly. Set component templates in new child Blueprints; do not write instances. |
 | Runtime registration/commands/damage | New declarations in `AMEPlayerControlComponent.h` and `AMEGameplayLibrary.h`: BlueprintCallable with server guard. Use `RegisterDrone` after both actors BeginPlay on authority. Never write Engineer/Drone references, health or flight state directly. |
 
 1. After the lead's build window, create `BP_AMEPlayerController` as a child of `/Game/Blueprints/PC_Sandbox`.
@@ -95,6 +98,7 @@ fixture mutations. A normal short operator input session may be separately sched
 - README DefaultLevel smoke: AME loaded; CMC mannequin with Mechanic Girl; walk/run/sprint/crouch/traverse.
   This checks the untouched baseline. Repeat locomotion on the project engineer in greybox to check the overlay.
 - ASC: exactly one per pawn; Health/MaxHealth and Energy/MaxEnergy agree server/client after initial replication.
+  Before vitals arrive, CanAct=false and IsDefeated=false unless an actual defeat tag is already replicated.
   `AbilityActorInfo` owner/avatar are pawn; mesh is `ACharacter::GetMesh()`. Check before and after handoffs.
   Owner can request A10 abilities; only server grants/executes and traces. Client calling ApplyDamage returns false.
 - Damage: source team0, target team1 with Health=100. Unblocked 40 leaves 60; Blocking tag + 40 at default .05
@@ -107,14 +111,20 @@ fixture mutations. A normal short operator input session may be separately sched
   the chosen enum. Cancel and release restore look; an existing ignore-look state stays ignored. No flight mappings
   consume engineer locomotion. Returning removes flight input; no duplicate controller/GASP look or movement.
 - Drone: RegisterDrone true; Follow and Reposition arrive at A20's existing validated entry points. Reposition
-  derives from server view, rejects destinations outside A20 range; no client actor/destination RPC exists.
+  derives from server view and clamps to the current A20 GetCommandRange sphere centered on the drone,
+  1 cm inward. Test near hits, distant geometry and open sky with camera and drone offsets, plus a non-default
+  A20 CommandRange: RequestReposition must accept the projected point and distance from drone must be below
+  the advertised range. Invalid/non-positive ranges produce no command. No client actor/destination RPC exists.
   Direct stops autonomous steering, stops/crouches engineer and holds even when crouch cannot fit. Test initially
   standing and already crouched, non-default movement state, and a crouch-denied case. Return possesses engineer,
   restores saved mode/crouch intent, removes only Core's cover tag contribution and explicitly RequestFollow.
 - Failure/loss: drone already controlled rejects direct without changing engineer state; forced possession failure,
   external unpossession, drone defeat and drone destruction during flight all restore the live engineer safely.
   Engineer loss while flying unpossesses drone without repossessing a defeated/destroyed engineer. Cover/look
-  state clears on controller cleanup. A20 must gate its steering/input against dead/disabled pair state.
+  state clears on controller cleanup without Possess/UnPossess/RequestFollow or a new PossessedBy event.
+  Drone loss/defeat and external unpossession recover by the next authority Tick (A20 already gates/stops
+  flight against a non-live pair); failed Possess is checked synchronously. A20 must gate its steering/input
+  against dead/disabled pair state.
 
 Operator playtests remain separate: engineer locomotion/attack feel, readable radial controls with both devices,
 direct drone flight around obstacles, return while standing/crouched, and drone loss/cover fallback. Build,

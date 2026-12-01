@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Components/ActorComponent.h"
-#include "GameFramework/CharacterMovementComponent.h"
+#include "Engine/EngineTypes.h"
 #include "InputActionValue.h"
 #include "AMEPlayerControlComponent.generated.h"
 
@@ -41,8 +41,7 @@ public:
     UPROPERTY(EditDefaultsOnly, Category="AME|Input") TObjectPtr<UInputAction> FlightLookAction;
     UPROPERTY(EditDefaultsOnly, Category="AME|Input") TSubclassOf<UGameplayAbility> LightAbility;
     UPROPERTY(EditDefaultsOnly, Category="AME|Input") TSubclassOf<UGameplayAbility> HeavyAbility;
-    UPROPERTY(EditDefaultsOnly, Category="AME|Drone", meta=(ClampMin="1")) float RepositionRange = 3000;
-    UPROPERTY(Replicated, BlueprintReadOnly, Category="AME|Drone") TObjectPtr<APawn> Engineer;
+    UPROPERTY(BlueprintReadOnly, Category="AME|Drone") TObjectPtr<APawn> Engineer;
     UPROPERTY(Replicated, BlueprintReadOnly, Category="AME|Drone") TObjectPtr<APawn> Drone;
     UPROPERTY(BlueprintReadOnly, Category="AME|Input") bool bRadialOpen = false;
     UPROPERTY(BlueprintReadOnly, Category="AME|Input") EAMEDroneCommand RadialSelection = EAMEDroneCommand::Follow;
@@ -53,8 +52,8 @@ protected:
     virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* Tick) override;
 private:
     UFUNCTION(Server, Reliable) void ServerDroneCommand(EAMEDroneCommand Command);
-    UFUNCTION() void PawnLost(AActor* Actor);
     void RecoverEngineer();
+    void RestoreEngineerState();
     void BeginDirect();
     APlayerController* Controller() const;
     bool PairAlive() const;
@@ -79,8 +78,6 @@ private:
     bool bFlightContext = false;
     bool bCoverApplied = false;
     bool bRecovering = false;
-    bool bHandoffInProgress = false;
-    bool bRecoveryRequested = false;
     bool bWasCrouched = false;
     bool bWantedCrouch = false;
     EMovementMode SavedMovementMode = MOVE_Walking;
