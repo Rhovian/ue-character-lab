@@ -12,20 +12,21 @@ and A20 `2443aed`. Exploration only; GASP CMC and its hidden montage mannequin r
   initializes owner/avatar to that pawn, and refreshes actor info on pawn controller changes on server/client.
   Native pawns implement `IAbilitySystemInterface::GetAbilitySystemComponent()` returning this component.
   The GASP Blueprint child cannot acquire a native base: callers use `UAMEAbilitySystemComponent::Find(Actor)`
-  (component lookup); Core does not assume GAS's default interface-only lookup finds Blueprint components.
+  (explicit component lookup). UE 5.8 AbilitySystemGlobals also defaults LookForComponent=true;
+  the explicit helper keeps the project call sites consistent.
   A10 continues passing the explicit ASC to its ability/montage/trace path. Avatar `ACharacter::GetMesh()` is
   the hidden mannequin, never Mechanic Girl's visual mesh. Grant configured `StartupAbilities` only on authority.
 - `UAMEAttributeSet`: replicated `Health`, `MaxHealth`, `Energy`, `MaxEnergy`; GAS attribute getters;
   rep-notify uses GAS notification macros. Server initialization uses component defaults (100 each).
   Health/energy clamp to [0, max]; max is at least 1. Energy cost/cooldown abilities remain package-owned.
 - `UAMEAbilitySystemComponent::CanAct()` rejects dead/disabled actors; `CanAttack(SourceASC)` is the
-  static `UAMEGameplayLibrary` wrapper used by A10's adapter.
+  static `UAMEGameplayLibrary` wrapper used by A10's adapter; it additionally rejects `State.Cover`.
 - `UAMEGameplayLibrary::ApplyDamage(SourceASC, Hit, RawDamage, bHeavy, BlockChipFraction)` is a **trusted
   server-only function, not an RPC**. A10 calls it from its existing once-per-swing server-observed hit path.
   It rejects missing/non-Core ASCs, self/friendly hits (`TeamId`, engineer/drone 0, fixture enemy 1), defeated
   or disabled sources, defeated targets, and non-finite/non-positive damage or chip outside [0,1].
   Server-authored `RawDamage` and chip tuning are never sent by clients. A blocking target receives
-  `RawDamage * BlockChipFraction` (proposed default 0.1, A10 may override from its server moveset).
+  `RawDamage * BlockChipFraction` (operator-approved default 0.05, A10 may override from its server moveset).
   Native instant `UAMEDamageEffect` changes Health through GAS with a set-by-caller damage magnitude.
   Heavy/light classification is carried in the spec's dynamic asset tags; the hit is copied into effect context.
 - A first authoritative Health transition to zero latches `State.Defeated`, cancels abilities and broadcasts
@@ -43,7 +44,7 @@ Exact public declarations in `Core/AMEGameplayLibrary.h`:
 ```cpp
 static bool CanAttack(UAbilitySystemComponent* SourceASC);
 static bool ApplyDamage(UAbilitySystemComponent* SourceASC, const FHitResult& Hit,
-    float RawDamage, bool bHeavy, float BlockChipFraction = 0.1f);
+    float RawDamage, bool bHeavy, float BlockChipFraction = 0.05f);
 ```
 
 `CanAttack` is a read-only live/Core ASC and disabled/defeated check on either role; clients may use it
@@ -51,7 +52,7 @@ for UI/activation preflight, but the server rechecks it when applying damage. `A
 for rejected input/authority/eligibility or a fully blocked zero-damage hit; true means the valid nonzero
 instant GameplayEffect was applied. It is not a defeat return value. Neither function accepts RPC data.
 `BlueprintAuthorityOnly` is advisory metadata; the implementation also enforces source and target authority.
-The 0.1 chip fraction remains a tunable proposed default pending operator response.
+The operator ruled 5% through neutral block (2026-11-30); the 0.05 default remains tunable.
 
 Public AME dependencies: `GameplayAbilities`, `GameplayTags`, `GameplayTasks`, `CollisionsManager`,
 `StateTreeModule`, `GameplayStateTreeModule`, plus `EnhancedInput` and `InputCore` for the controller.
