@@ -15,7 +15,7 @@ struct FDroneFlightTaskData
 
 // Component-schema StateTree: bind Drone to its actor context; one persistent running state.
 USTRUCT(meta=(DisplayName="AME Drone Flight"))
-struct AME_API FDroneFlightTask : public FStateTreeTaskBase
+struct AME_API FDroneFlightTask : public FStateTreeTaskCommonBase
 {
     GENERATED_BODY()
     using FInstanceDataType = FDroneFlightTaskData;
