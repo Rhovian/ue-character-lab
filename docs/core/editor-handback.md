@@ -34,9 +34,17 @@ References requiring A10's coordinated asset slot (Core does not author them):
 The lead alone owns `/Game/AME/Test/L_Greybox` and records any saved actor/external-actor paths.
 Do not write `DefaultLevel`, `PC_Sandbox`, `GM_Sandbox`, GASP or purchased assets.
 
-## Audited manual authoring steps
+## Reproducible M1 authoring slot
 
-No Python script is requested. The following are editor UI/Blueprint operations, not guessed Python APIs.
+The non-animation Core asset steps below are now implemented by `scripts/m1/core_assets.py` on
+`editor/core/m1-assets`, based on integration `78c9437`. The lead runs
+`scripts/editor-py scripts/m1/core_assets.py` after A10's slot and before A20's slot. See
+[m1-assets-audit.md](m1-assets-audit.md) for the regenerated stub/property audit, save whitelist, prerequisites
+and remaining runtime registration hookup. No worker has executed the editor script.
+
+## Original manual authoring reference
+
+The following records the original editor UI/Blueprint plan; the script/audit above supersede it for asset creation.
 Audit basis (read-only, 2026-11-30): `/Users/tp/code/ue-character-lab/Intermediate/PythonStub/unreal.py`
 and the installed UE 5.8 headers. New AME reflected classes cannot appear in the old stub before the first
 successful build: compare regenerated metadata with the named UPROPERTY/UFUNCTION declarations before
