@@ -1,9 +1,12 @@
 #pragma once
 
 #include "GameFramework/Character.h"
+#include "AbilitySystemInterface.h"
+#include "Core/AMEDroneControl.h"
 #include "DroneFlightPolicy.h"
 #include "DroneCharacter.generated.h"
 
+class UAMEAbilitySystemComponent;
 class UDroneTuning;
 class UStateTreeComponent;
 class UStaticMeshComponent;
@@ -15,28 +18,33 @@ enum class EDroneFlightMode : uint8 { Hold, Follow, Reposition, Direct, Blocked 
 // Core owns input contexts, possession, cover and GAS. This pawn owns only flight.
 // Core forwards commands on the server; StateTree calls the same Request* functions.
 UCLASS()
-class AME_API ADroneCharacter : public ACharacter
+class AME_API ADroneCharacter : public ACharacter, public IAbilitySystemInterface, public IAMEDroneControl
 {
     GENERATED_BODY()
 public:
     ADroneCharacter();
+    virtual void Tick(float DeltaSeconds) override;
+    virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override;
     virtual void PossessedBy(AController* NewController) override;
     virtual void UnPossessed() override;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
     // Trusted server setup seam, not an RPC. Engineer must currently belong to Responsible.
     UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Drone")
-    bool InitializeFlight(AController* Responsible, APawn* Engineer);
+    virtual bool InitializeFlight(AController* Responsible, APawn* Engineer) override;
     UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Drone")
-    bool RequestFollow(AController* Requester);
+    virtual bool RequestFollow(AController* Requester) override;
     UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Drone")
-    bool RequestReposition(AController* Requester, FVector Destination);
+    virtual bool RequestReposition(AController* Requester, FVector Destination) override;
     // Autonomous steering is exclusively driven by the Drone StateTree task.
     void AdvanceAutonomy(float DeltaSeconds);
     // Core calls locally on the possessed drone; stock CMC transports predicted movement.
     UFUNCTION(BlueprintCallable, Category="Drone")
-    void FlightInput(FVector WorldInput);
+    virtual void FlightInput(FVector WorldInput) override;
 
+    // Exactly one shared Core ASC; it owns attributes and actor-info lifecycle.
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Drone")
+    TObjectPtr<UAMEAbilitySystemComponent> AbilitySystem;
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Drone")
     TObjectPtr<UStateTreeComponent> Autonomy;
     UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Drone")
@@ -56,6 +64,7 @@ public:
 
 private:
     virtual void BeginPlay() override;
+    bool CanFly(APawn* Engineer) const;
     bool IsAuthorized(AController* Requester) const;
     void StopFlight(EDroneFlightMode Mode);
     FVector FollowDestination() const;

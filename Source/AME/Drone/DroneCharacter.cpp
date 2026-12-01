@@ -6,6 +6,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "DroneTuning.h"
+#include "Core/AMEAbilitySystemComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/Controller.h"
 #include "Net/UnrealNetwork.h"
@@ -13,6 +14,8 @@
 
 ADroneCharacter::ADroneCharacter()
 {
+    PrimaryActorTick.bCanEverTick = true;
+    AbilitySystem = CreateDefaultSubobject<UAMEAbilitySystemComponent>(TEXT("AbilitySystem"));
     bReplicates = true;
     SetReplicateMovement(true);
     GetCapsuleComponent()->InitCapsuleSize(25, 25);
@@ -54,10 +57,37 @@ void ADroneCharacter::BeginPlay()
     else Autonomy->SetComponentTickEnabled(false);
 }
 
+UAbilitySystemComponent* ADroneCharacter::GetAbilitySystemComponent() const
+{
+    return AbilitySystem;
+}
+
+bool ADroneCharacter::CanFly(APawn* Engineer) const
+{
+    auto* EngineerAbilitySystem = IsValid(Engineer)
+        ? UAMEAbilitySystemComponent::Find(Engineer) : nullptr;
+    return IsValid(AbilitySystem) && AbilitySystem->CanAct()
+        && IsValid(EngineerAbilitySystem) && EngineerAbilitySystem->CanAct();
+}
+
+void ADroneCharacter::Tick(float DeltaSeconds)
+{
+    Super::Tick(DeltaSeconds);
+    if (HasAuthority() && !CanFly(EngineerPawn))
+    {
+        // Do not just gate input: prior velocity and incoming CMC moves must stop too.
+        // CMC MOVE_None performs no movement (UE 5.8 CharacterMovementComponent.cpp,
+        // PerformMovement). Core owns possession/engineer recovery, including defeat.
+        StopFlight(EDroneFlightMode::Hold);
+        GetCharacterMovement()->DisableMovement();
+    }
+}
+
 bool ADroneCharacter::InitializeFlight(AController* Responsible, APawn* Engineer)
 {
     if (!HasAuthority() || ResponsibleController || !IsValid(Responsible) || !IsValid(Engineer)
         || Engineer == this || Responsible->GetPawn() != Engineer) return false;
+    if (!CanFly(Engineer)) return false;
     ResponsibleController = Responsible;
     EngineerPawn = Engineer;
     SetOwner(Responsible);
@@ -66,7 +96,7 @@ bool ADroneCharacter::InitializeFlight(AController* Responsible, APawn* Engineer
 
 bool ADroneCharacter::IsAuthorized(AController* Requester) const
 {
-    return IsValid(Requester) && Requester == ResponsibleController && IsValid(EngineerPawn)
+    return CanFly(EngineerPawn) && IsValid(Requester) && Requester == ResponsibleController
         && (Requester->GetPawn() == EngineerPawn || Requester->GetPawn() == this);
 }
 
@@ -81,6 +111,7 @@ bool ADroneCharacter::RequestFollow(AController* Requester)
 {
     if (!AME::Drone::AcceptCommand(HasAuthority(), IsAuthorized(Requester),
         FlightMode == EDroneFlightMode::Direct, 0, Settings().CommandRange)) return false;
+    GetCharacterMovement()->SetMovementMode(MOVE_Flying);
     CommandDestination = FollowDestination();
     FlightMode = EDroneFlightMode::Follow;
     Progress.Reset(FVector::Distance(GetActorLocation(), CommandDestination));
@@ -92,6 +123,7 @@ bool ADroneCharacter::RequestReposition(AController* Requester, FVector Destinat
     if (Destination.ContainsNaN() || !AME::Drone::AcceptCommand(HasAuthority(), IsAuthorized(Requester),
         FlightMode == EDroneFlightMode::Direct, FVector::Distance(GetActorLocation(), Destination),
         Settings().CommandRange)) return false;
+    GetCharacterMovement()->SetMovementMode(MOVE_Flying);
     StopFlight(EDroneFlightMode::Reposition);
     CommandDestination = Destination;
     Progress.Reset(FVector::Distance(GetActorLocation(), Destination));
@@ -108,8 +140,9 @@ void ADroneCharacter::StopFlight(EDroneFlightMode Mode)
 void ADroneCharacter::PossessedBy(AController* NewController)
 {
     Super::PossessedBy(NewController);
-    if (NewController == ResponsibleController && IsValid(EngineerPawn))
+    if (NewController == ResponsibleController && CanFly(EngineerPawn))
     {
+        GetCharacterMovement()->SetMovementMode(MOVE_Flying);
         StopFlight(EDroneFlightMode::Direct);
         GetCharacterMovement()->MaxFlySpeed = FMath::Max(1.f, Settings().Speed);
     }
