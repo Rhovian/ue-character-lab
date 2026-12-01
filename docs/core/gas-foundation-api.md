@@ -1,6 +1,7 @@
 # Core #16: M1 API contract
 
-Status: proposed for A10/A20 confirmation; implementation and lead build/runtime checks pending.
+Status: A20 confirmed against `2443aed`; A10 requested the clarifications included below.
+Final relay/confirmation and implementation/build/runtime checks pending.
 Base `745d3fc`; branch `pkg/core/16-gas-foundation`. Read-only seams inspected at A10 `ce9bb14`
 and A20 `2443aed`. Exploration only; GASP CMC and its hidden montage mannequin remain in place.
 
@@ -31,11 +32,30 @@ and A20 `2443aed`. Exploration only; GASP CMC and its hidden montage mannequin r
   `OnDefeated(AActor* Avatar)` exactly once per component lifetime. This is a server gameplay delegate;
   clients observe replicated attributes/tags, not a second defeat event. M1 has no resurrection/reset contract.
   `State.Disabled`, `State.Blocking`, `State.Cover` and `State.Defeated` are shared GAS tags.
-  `Opening.HeavyPunish` follows a light deflect; `Opening.LightPunish` follows a heavy deflect. Core registers
+  `State.Combat.Opening.HeavyPunish` follows a light deflect; `State.Combat.Opening.LightPunish` follows a heavy deflect. Core registers
   those tags only; applying/consuming openings is deferred A10 work. Disrupt is deferred.
 
 A10 adapter sequence: `CanAttack(Source)` → existing server trace/dedup →
 `ApplyDamage(Source, Hit, Damage, bHeavy, server chip tuning)`. Core does not replace A10's swing gate.
+
+Exact public declarations in `Core/AMEGameplayLibrary.h`:
+
+```cpp
+static bool CanAttack(UAbilitySystemComponent* SourceASC);
+static bool ApplyDamage(UAbilitySystemComponent* SourceASC, const FHitResult& Hit,
+    float RawDamage, bool bHeavy, float BlockChipFraction = 0.1f);
+```
+
+`CanAttack` is a read-only live/Core ASC and disabled/defeated check on either role; clients may use it
+for UI/activation preflight, but the server rechecks it when applying damage. `ApplyDamage` returns false
+for rejected input/authority/eligibility or a fully blocked zero-damage hit; true means the valid nonzero
+instant GameplayEffect was applied. It is not a defeat return value. Neither function accepts RPC data.
+`BlueprintAuthorityOnly` is advisory metadata; the implementation also enforces source and target authority.
+The 0.1 chip fraction remains a tunable proposed default pending operator response.
+
+Public AME dependencies: `GameplayAbilities`, `GameplayTags`, `GameplayTasks`, `CollisionsManager`,
+`StateTreeModule`, `GameplayStateTreeModule`, plus `EnhancedInput` and `InputCore` for the controller.
+`GameplayStateTree` will be explicitly enabled in CharacterLab.uproject. No Mover plugin is disabled.
 
 ## Drone bridge and controller (A20)
 
@@ -49,7 +69,8 @@ Add the shared ASC and native ability-system interface to the drone; Core owns n
 `UAMEPlayerControlComponent` attaches to `/Game/AME/Core/BP_AMEPlayerController`, a child of `PC_Sandbox`,
 so GASP's existing controller/camera/input behavior survives. This is the project controller's native layer.
 The lead configures separate Core combat/drone Enhanced Input contexts and actions on that component.
-Core binds light/heavy actions to configured GAS ability classes, radial press/select/release to a small
+Core references A10-owned `/Game/AME/Engineer/Input/IA_EngineerLight`, `IA_EngineerHeavy` and
+`IMC_EngineerCombat` (full paths in editor handback). Core binds light/heavy actions to configured GAS ability classes, radial press/select/release to a small
 Follow/Reposition/Direct menu (while direct: return), drone movement to `FlightInput`, and drone look locally.
 It adds/removes only its own contexts; no GASP input asset is edited. Device mappings are lead-authored assets.
 
