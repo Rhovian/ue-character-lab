@@ -13,7 +13,7 @@ revalidates setup and `CanAttack`. A single blade component serializes light/hea
 interruption. Each activation commits GAS costs/cooldowns, if configured, before starting playback.
 
 `UAMEEngineerMoveset` holds each move's montage, damage, startup, active duration, minimum recovery,
-blade sockets, sweep radius and outgoing block chip fraction (default 0.1). Montage time defines a half-open
+blade sockets, sweep radius and outgoing block chip fraction (default 0.05). Montage time defines a half-open
 active interval, `[startup, startup + active)`.
 The montage's remainder is recovery and must meet the configured minimum. M1 accepts one linear,
 unit-rate `DefaultSlot` montage with root motion disabled. This is a proposed in-place placeholder default;
@@ -37,7 +37,7 @@ A10 is bound to the lead-relayed Core #16 API at `c19cb91`, in `Core/AMEGameplay
 ```cpp
 static bool CanAttack(UAbilitySystemComponent* SourceASC);
 static bool ApplyDamage(UAbilitySystemComponent* SourceASC, const FHitResult& Hit,
-    float RawDamage, bool bHeavy, float BlockChipFraction = 0.1f);
+    float RawDamage, bool bHeavy, float BlockChipFraction);
 ```
 
 The blade component calls `CanAttack` on authority before attack activation and each valid trace hit, then
@@ -46,7 +46,8 @@ source/target authority, team, live state and tuning, applies its GAS effect, cl
 No extra damage adapter component or Blueprint is required.
 No A10 health, tags, damage effects or Core files are added. Both moves snapshot chip tuning from the data
 asset with the rest of the move at activation; non-finite or out-of-range chip settings reject the move.
-The 0.1 default is provisional and is not operator-approved balance. M1 implements neither blocking input nor
+The operator ruled neutral-block chip at 5%; the default is 0.05 and remains asset-tunable. Core owns its
+matching API default; A10 passes its move value explicitly. M1 implements neither blocking input nor
 opening application/consumption; a Core blocking-tag fixture can exercise the shared chip seam.
 
 Human and AI receive the same two native ability classes in Core ASC `StartupAbilities`, granted on authority.
@@ -104,7 +105,7 @@ and lead-verified LFS backup. Use the editor-session branch/handback procedure. 
 4. Author two readable, skeleton-compatible in-place montages. Use one `DefaultSlot`, rate scale 1, no
    section links/loops, no root motion, and no notify which starts a separate trace/damage path. Set light
    damage/startup/active/minimum recovery to 20 / 0.15 / 0.12 / 0.30; heavy to 40 / 0.30 / 0.18 / 0.50.
-   Keep both moves' block chip fractions at 0.1 until operator tuning.
+   Set both moves' block chip fractions to 0.05 (operator ruling); existing assets must be updated explicitly.
    The actual montage remainder is recovery. Ensure blend-out starts after the active window ends.
    These timings/damage are provisional operator-tuning values, not accepted balance.
 5. Core routes the separate input context to the same GAS classes for keyboard/mouse and gamepad. Propose
@@ -135,7 +136,7 @@ an observer if available; record exact process/net roles. Limit each run to two 
    replicated health/State.Defeated.
    Interrupt/cancel or destroy the attacker mid-window; no later damage. Run a whiff, then repeat a valid swing
    to check cleanup. On an AI-controlled copy, activate the exact same native ability and verify the same damage.
-   For the API seam fixture only, apply Core State.Blocking on authority and verify 2/4 chip damage for the
+   For the API seam fixture only, apply Core State.Blocking on authority and verify 1/2 chip damage for the
    default light/heavy, then remove the tag. This does not accept blocking gameplay or M2 defense.
 4. Owning client requests an attack without supplying targets/damage; authority awards the hit. A non-owning
    client must not activate another pawn or award health/defeat. Observe matching montage and health on the
