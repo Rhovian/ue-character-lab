@@ -72,6 +72,9 @@ Other pack imports and audits are separate work.
   Epic's UE5 mannequin skeleton, while GASP's animation and motion-matching data are built for the UEFN skeleton,
   and Epic handles Manny and Quinn the same way. Gameplay logic (hits, sockets, montages) runs on the hidden pawn.
 - **Engineer pawn.** A child Blueprint of `SandboxCharacter_CMC`. GASP's own assets are not edited.
+- **AI (#10, operator approved).** StateTree drives enemy and drone solo behavior; enemy scope includes patrol,
+  navigation, flee and idle alongside combat.
+  The pack's companion logic is component steering plus EQS, not a Behavior Tree; the audit does not reopen #10.
 - **Gameplay foundation (#9, operator approved).** GAS owns abilities, attributes (health and drone energy),
   damage/defeat, cooldowns/costs and status effects as one server-authoritative model. GameplayAbilities is
   explicitly enabled. Human and AI controllers for the engineer, drone and enemies call the same abilities;
@@ -87,9 +90,11 @@ Other pack imports and audits are separate work.
 - **Animation.** Motion matching owns locomotion. Attacks, dodges and hit reactions are montages on the CMC ABP's
   `DefaultSlot`, using root motion and bounded Motion Warping. The combat work validates the exit back to
   locomotion, given Epic's known trajectory issue.
-- **Drone.** A project-owned C++ pawn. The drone pack supplies its mesh, VFX and audio. The pack's pawn or companion
-  logic is adopted only if its audit shows control works the same whether a person or the AI is flying it. Human
-  and AI control call the same abilities.
+- **Drone (#8 audit, 2026-11-30).** Retain a project-owned C++ pawn with replication from the start and shared
+  human/AI commands and GAS abilities. Reuse the pack's mesh, materials, animation assets, VFX and audio;
+  do not adopt its pawn, companion core/control stack or animation Blueprints unchanged. The pack runs on this
+  Mac, but its autonomous flight escaped the greybox course in two probe cases, and possession does not provide
+  a shared human/AI flight interface. Details, limitations and asset boundaries are in §7.
 - **Test level.** One greybox level, `/Game/AME/Test/L_Greybox`, with zones for combat, drone flight and device
   interactions, saved one file per actor. `DefaultLevel` stays as the untouched locomotion baseline.
 - **Content.** Gameplay content lives under `/Game/AME`, which doesn't collide with ue-forest, so it can move there
@@ -99,8 +104,6 @@ Other pack imports and audits are separate work.
 
 ### Open (tickets on the [A00 map](https://github.com/Rhovian/ue-character-lab/issues/1))
 
-- Which project-owned AI implementation drives the enemy and drone's solo behavior: Behavior Trees or StateTree.
-  The drone-pack audit still informs this choice.
 - Timing and scope of the deferred full co-op proof.
 - Ownership of code, content and level zones per package.
 
@@ -189,3 +192,64 @@ The seven-question resolution draft with source references is `runs/acf-spike/re
 results are `runs/acf-spike/probe.json`. Only `/Game/AME/Test/Spike/BP_ACFProbe_CMC` and `BP_ACFProbe_Pawn`
 were saved. Actors/montages existed only in PIE; no GASP, ACF or stand-in assets were modified.
 Remove those two child fixtures when discarding the throwaway spike; no permanent integration was made.
+
+## 7. Advanced Companion Drone System audit (#8, 2026-11-30)
+
+**Recommendation: confirm the project-owned C++ drone and GAS plan; use the purchased art independently.**
+The pack is a working companion-system reference, but the tested flight/recovery and control boundaries do
+not justify adopting its runtime stack. Purchased assets remain unchanged. This audit does not implement A20.
+
+1. **UE 5.8.4/Mac:** the lead ran `runs/drone-audit/inspect_pack.py` and the corrected `flight_probe.py`
+   through `scripts/editor-py` on `5.8.4-58902052+++UE5+Release-5.8`. Inspection loaded 244 of 330 registry
+   assets (86 demo mannequin assets skipped), with 59 Blueprints reporting up to date and no probe exceptions.
+   The flight probe initialized/deployed the pack drone in `L_Greybox`, ran eight cases, returned `errors: []`
+   and stopped PIE. This proves the tested standalone path, not packaging, every demo feature or clean engine logs.
+2. **Pawn/flight/collision:** `Blueprint/Core/BP_DroneCompanion_Character` derives from `Engine.Character`.
+   Its CMC defaults to Flying on land/water, max fly speed 1000 cm/s, braking deceleration 800 cm/s²; RVO is off.
+   Its capsule radius and half-height are both 25 cm, QueryAndPhysics, with Pawn/Camera overlap and Visibility
+   ignored; the mesh is QueryOnly. `BP_CompanionCoreComponent` combines follow, trace avoidance, orbit,
+   correction, separation, idle and wobble vectors into `AddMovementInput`; it uses lateral/altitude sphere
+   traces (15 cm), a predictive sphere trace (35 cm), and EQS intermediate points when line of sight is blocked.
+   The 40/60 cm trunk, overhang and opening cases finished near the owner. However, the 80 cm trunk case ended
+   at `(12091,-5882,440)`, **92.2 m from its start**, and the unreachable-post case at `(9926,-7003,634)`,
+   **84.6 m from its start**, after about 10 seconds each. Both still had valid references, deployed state,
+   Flying movement and approximately 1000 cm/s speed. Flight/recovery was not predictable in this probe.
+3. **Control independence:** the same drone accepted `PC_Sandbox` and `AIController` possession and the same
+   core `ResetTarget(-1)` command. Raw `AddMovementInput(+X)` moved the player-possessed drone, while the core
+   continued steering. The drone graphs contain no direct flight input mapping or controller-mode arbitration;
+   the supplied input commands an engineer-owned control component. Possession/shared reset is proven;
+   a usable human flight interface and equivalent human/AI actions are not. The pack owns health, duration,
+   cooldown and damage/healing logic separately from the project's GAS foundation.
+4. **Commands/recovery:** `BP_CompanionControlComponent` supplies spawn/deploy, filtered actor-target assignment,
+   return/reset (including keep-follow/search delay) and withdrawal; targeting uses the player's camera.
+   Core presets supply autonomous combat/healing and finder behavior. There is no exposed arbitrary-position
+   flight command or AME scan/disrupt/remote-interaction contract. `NeedEQS?`, `RunEQS`, `GetEQSPoint` and
+   `EQS_Result` provide local redirection; failed EQS results print a warning without an explicit bounded abort.
+   Main behavior defaults teleport beyond 15000 cm to the target plus 150 cm Z. Neither runaway case reached
+   that threshold or recovered within its window; teleport success was not tested. EQS points moved outward
+   with the runaway drone, but the root cause is not isolated.
+5. **Replication:** the actor has replication and movement replication enabled; both main components replicate.
+   Control commands are reliable server RPCs. Core sound/FX/damage feedback use unreliable multicast RPCs;
+   destroyed-companion and control damage feedback use reliable multicasts. Replicated state includes target,
+   deployment, engagement, HUD health/duration/finder values, companion reference and cooldown state.
+   Evidence is exported defaults, variable modes and custom-event flags, decoded against UE `Script.h`.
+   No client/server session, remote possession, prediction, late join or loss test was run; standalone possession
+   does not prove networking. Keep project replication/GAS authority requirements independent of this pack.
+6. **Independent art:** dependency closure for 120 assets under `Mesh/Drone`, `Particles` and `Sounds` found
+   gameplay/UI coupling only in `ABP_AerisDrone` and `ABP_LegacyDrone`. Reuse Aeris/Legacy skeletal meshes,
+   standalone body/gun/docked static meshes, their materials/textures/skeletons/physics/animation sequences,
+   the four Niagara systems (`NS_DissolveDrone`, `NS_Healer`, `NS_MuzzleFlash`, `NS_TargetTrace`),
+   `NE_CrossHeal`, and 18 sound waves/14 cues with their attenuation/concurrency assets. Build project animation
+   glue instead of adopting the coupled ABPs. Niagara user parameters/attachments and audio modulation still
+   need project wiring; dependency independence is not a rendered/VFX/audio playback test.
+
+**Evidence and scope:** `runs/drone-audit/resolution.md` is the issue-comment draft; `flight.json` and
+`flight_probe2.out` hold runtime results; `graphs/`, `packages/`, `defaults/`, `inventory-normalized.json` and
+`art-dependencies.json` hold static evidence. The flight probe used the pack's spawn/initialization functions
+and an unregistered transient control adapter, so it did not test that adapter's input bindings, cooldown tick
+or replication. Cases reused one drone and retained steering/EQS state across repositioning. Wall-clock sample
+intervals were about 0.2–0.47 s; this was one run, not a repeated performance/navigation benchmark. Near-target
+endpoints do not prove collision-free passage: the overhang trajectory bypassed its footprint. No hit telemetry
+or visual review was collected. An earlier setup attempt failed on a prohibited instance-property write;
+the probe was corrected to use `ReferencesToControlComponent`, then completed successfully. No test assets,
+pack changes, greybox changes or permanent integration were made by the audit.
