@@ -3,6 +3,7 @@ import contextlib
 import importlib.util
 import io
 import json
+import struct
 import sys
 import unittest
 from pathlib import Path
@@ -56,6 +57,8 @@ def editor_double():
 
         def set_editor_property(self, name, value):
             env.writes.append((self.package, name))
+            if name in {"lower_threshold", "upper_threshold"}:
+                value = struct.unpack("<f", struct.pack("<f", value))[0]  # Native dead-zone property readback.
             super().set_editor_property(name, value)
 
     classes = {name: type(name, (Object,), {}) for name in (

@@ -103,3 +103,14 @@ Lead checks created Blueprint compilation/template values and exact saved paths,
 movement/look with keyboard/mouse and gamepad. Verify pitch and gamepad look rate with the operator.
 No animation acceptance is claimed. Record editor output verbatim plus branch/SHA and binary/LFS saves;
 worker waits for that output before claiming the slot succeeded.
+
+## Lead rerun correction
+
+The first lead run succeeded at `2c6812e`. A second run saved only Commands/Flight contexts, with identical
+file bytes afterwards. Both contain a dead-zone modifier: UE `InputModifiers.h` declares LowerThreshold as
+float, so 0.2f reads back to Python as 0.20000000298023224, which is unequal to Python's requested 0.2.
+That marked each context dirty despite setting the same stored value. The script now normalizes the requested
+threshold to binary32 using Python's struct module before comparison. The existing rerun test now models
+native float-property readback and reproduces this exact pair of extra saves without the normalization.
+Whole-mapping export comparison is unchanged; no differing export token was captured to implicate it.
+The corrected script still awaits an optional native rerun; this harmless extra-save issue does not block the slot.
