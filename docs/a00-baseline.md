@@ -41,7 +41,7 @@ CMC ABP. The ABP carries Epic's note: "Montage root motion and warping will not 
 `TargetDummy`, `Teleporter_*`, plus materials and meshes.
 
 **Plugins of note.** PoseSearch, Chooser, MotionWarping, AnimationWarping, AnimationLocomotionLibrary,
-SmartObjects, GameplayInteractions and Locomotor are enabled. On `acf-spike`, ACF enables GameplayAbilities. Mover, ChaosMover,
+SmartObjects, GameplayInteractions and Locomotor are enabled. ACF and GameplayAbilities are explicitly enabled. Mover, ChaosMover,
 MoverExamples and NetworkPrediction must stay enabled (see `AGENTS.md`).
 
 **Gameplay tags.** Only GASP's redirects; there are no project tags yet.
@@ -49,8 +49,8 @@ MoverExamples and NetworkPrediction must stay enabled (see `AGENTS.md`).
 **Art track** (separate from gameplay): `/Game/AME/Character` (`BP_AME`, `SKM_AME`, `RTG_UEFN_to_AME`), the
 Blender and MPFB scripts under `scripts/`, and outputs in ignored `runs/`.
 
-**Purchased packs.** None of the combat, drone or enemy packs are in this project yet. Each still has to be added
-from the Fab library and audited before its use is decided.
+**Purchased packs.** ACF 4.6 is installed as a project plugin (`Plugins/ACF`), restored from spike commit `19d2e99`.
+Other pack imports and audits are separate work.
 
 ## 3. ue-forest (world, for A40 and A50)
 
@@ -72,6 +72,18 @@ from the Fab library and audited before its use is decided.
   Epic's UE5 mannequin skeleton, while GASP's animation and motion-matching data are built for the UEFN skeleton,
   and Epic handles Manny and Quinn the same way. Gameplay logic (hits, sockets, montages) runs on the hidden pawn.
 - **Engineer pawn.** A child Blueprint of `SandboxCharacter_CMC`. GASP's own assets are not edited.
+- **Gameplay foundation (#9, operator approved).** GAS owns abilities, attributes (health and drone energy),
+  damage/defeat, cooldowns/costs and status effects as one server-authoritative model. GameplayAbilities is
+  explicitly enabled. Human and AI controllers for the engineer, drone and enemies call the same abilities;
+  drone abilities are limited by energy or cooldowns. Build replication from the start; the full co-op proof
+  remains deferred.
+- **ACF's role (#9).** The project plugin is a library behind project-owned glue: ability/statistics
+  components and selected combo-section, hit-window trace and lock-on code, possibly equipment.
+  Damage entry/defeat orchestration and AI are project-owned, using GAS for the shared state model.
+  GASP's movement and ABP stay in place. The spike demonstrated this component/action path; selective reuse
+  avoids adopting ACF's coupled character/AI stack and keeps one authority for gameplay state.
+- **Drone opening (#9).** Disrupt applies a visible, tagged opening effect on an enemy through GAS.
+  Any weapon ability can query it, including the engineer's dagger abilities.
 - **Animation.** Motion matching owns locomotion. Attacks, dodges and hit reactions are montages on the CMC ABP's
   `DefaultSlot`, using root motion and bounded Motion Warping. The combat work validates the exit back to
   locomotion, given Epic's known trajectory issue.
@@ -87,15 +99,13 @@ from the Fab library and audited before its use is decided.
 
 ### Open (tickets on the [A00 map](https://github.com/Rhovian/ue-character-lab/issues/1))
 
-- Which system owns abilities, health, damage and status effects: ACF, GAS, or a combination. Waits on the ACF
-  spike.
-- Which AI system drives the enemy and the drone's solo behavior: Behavior Trees, StateTree or ACF's AI. Waits on
-  the ACF spike and the drone-pack audit.
-- Whether the co-op proof runs early or waits until G2.
+- Which project-owned AI implementation drives the enemy and drone's solo behavior: Behavior Trees or StateTree.
+  The drone-pack audit still informs this choice.
+- Timing and scope of the deferred full co-op proof.
 - Ownership of code, content and level zones per package.
 
-The project C++ module (`AME`) is ready for the drone pawn. If GAS is chosen, its attribute sets will use it
-too, and ACF may need it if Fab provides no Mac build. No gameplay code or GameplayAbilities dependency is added yet.
+The project C++ module (`AME`) is available for the drone pawn and project-owned GAS/ACF glue. ACF and
+GameplayAbilities are explicitly enabled; gameplay wiring remains future work.
 
 ## 5. Build and test
 
@@ -174,7 +184,7 @@ explicit check; standalone playback cannot prove networking.
 
 Recommendation: preserve GASP CMC/ABP, use a single server-authoritative GAS foundation and selectively reuse
 ACF through project-owned glue, starting with the tested component/action path. Do not adopt ACF's complete
-character/AI stack on the engineer. This is a recommendation, not a committed foundation decision.
+character/AI stack on the engineer. The operator adopted this direction in #9 (see §4).
 The seven-question resolution draft with source references is `runs/acf-spike/resolution.md`; full runtime
 results are `runs/acf-spike/probe.json`. Only `/Game/AME/Test/Spike/BP_ACFProbe_CMC` and `BP_ACFProbe_Pawn`
 were saved. Actors/montages existed only in PIE; no GASP, ACF or stand-in assets were modified.

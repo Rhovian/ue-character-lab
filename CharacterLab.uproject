@@ -11,6 +11,14 @@
   ],
   "Plugins": [
     {
+      "Name": "AscentCombatFramework",
+      "Enabled": true
+    },
+    {
+      "Name": "GameplayAbilities",
+      "Enabled": true
+    },
+    {
       "Name": "PythonScriptPlugin",
       "Enabled": true
     },
