@@ -1,8 +1,10 @@
 # A10 #12 M1 implementation and editor queue
 
-Status: offline implementation bound to Core #17, merged at `9212b89`. **M1 is not accepted.** No Unreal build,
-asset authoring, input-device test, damage/defeat test, replication session or operator playtest has run.
-Dispatch base: `745d3fc`, branch `pkg/a10/12-engineer-combat`; target `mechanic-girl-stand-in`.
+Status: integration `78c9437` builds green per lead; its regenerated stub includes AME. **M1 is not accepted.**
+Asset authoring, input-device test, damage/defeat test, replication and operator playtest remain pending.
+Original dispatch base: `745d3fc`; target `mechanic-girl-stand-in`. Non-animation slot branch:
+`editor/a10/m1-assets`, based on `78c9437`. Run `scripts/editor-py scripts/m1/a10_assets.py` (lead only);
+see [the full script/API audit and one manual socket step](m1-assets-audit.md). Montages stay deferred.
 
 ## Source behavior
 
@@ -39,7 +41,7 @@ sweep; it cannot reconstruct unsampled intermediate blade poses. No project catc
 The hidden mesh must always refresh bones and disable update-rate optimization. CMC, GASP assets and ABP
 remain intact; GAS task completion restores montage/root-motion state.
 
-## Core dependency: merged; A10 build/runtime pending
+## Core dependency: merged and integration built; asset/runtime work pending
 
 A10 uses `Core/AMEGameplayLibrary.h` from Core #17, merged at `9212b89` (implementation initially
 `eab5eff`; `c19cb91` was the earlier documentation-only API clarification):
@@ -68,9 +70,8 @@ Core emits `OnDefeated` once on authority; observers verify replicated attribute
 
 Core owns controller/input routing and the game mode's `UACMCollisionsMasterComponent`. It references A10's
 Engineer/Input assets below. Core's final contract includes public module dependencies `GameplayAbilities`,
-`GameplayTags`, `GameplayTasks`, `CollisionsManager`. The A10 branch intentionally excludes Core: the
-lead reports Core #17 merged at `9212b89` and built green on its own. Build A10 on that integration base;
-the A10 build is still pending. Do not merge Core commits into this PR branch.
+`GameplayTags`, `GameplayTasks`, `CollisionsManager`. Core #17 merged at `9212b89`; the lead reports combined Core/A10/A20 integration `78c9437` built green.
+The current editor-slot branch is based on that integration. Runtime/operator checks are still pending.
 Opening tags are `State.Combat.Opening.HeavyPunish` / `State.Combat.Opening.LightPunish`; M2 use is deferred.
 
 ## Asset reservations requested (no binaries authored)
@@ -95,14 +96,15 @@ an additional exact external-actor reservation and lead-owned level save. Preser
 If suitable attack sequences require retargeting/duplication, reserve their exact new paths before saving;
 none were identified by an offline filename search. Do not use the spike jump loop as proof of melee feel.
 
-## Lead queue A10-M1-01: build and author fixtures
+## Lead queue A10-M1-01: author non-animation assets, then defer montages
 
-Prerequisites: Core #17 integration `9212b89` and its recorded green Core-only build; frozen A10 SHA
+Prerequisites: green combined integration `78c9437` and regenerated AME stub; frozen editor-slot script SHA
 and asset reservations recorded; eligible cross-family review; exclusive editor slot
 and lead-verified LFS backup. Use the editor-session branch/handback procedure. Only the lead performs these steps.
 
-1. Fully restart/build via the README procedure, record SHA and complete build output. Stop on failure;
-   confirm AME loads before dependent asset work. Do not use hot reload/Live Coding.
+1. The lead has built integration `78c9437` green. Confirm AME loads and run the non-animation script first,
+   using [the audit/run handback](m1-assets-audit.md). Steps 2/3/5/6 below describe its target configuration;
+   only mesh-only socket creation remains manual. Skip step 4 until the operator supplies animations.
 2. Create the reserved child, duplicate the hidden UEFN mesh, and add mesh-only `dagger_base`/`dagger_tip`
    sockets on the right-hand bone. Begin with a 25 cm blade span along the hand's actual held-blade axis;
    inspect the transform visually. Keep the original UEFN skeleton and GASP ABP. Select the copied hidden
@@ -205,8 +207,8 @@ fixtures; do not save the level or discard unrelated dirty assets.
 ## Audit of requested writes and APIs
 
 Read-only audit source: `/Users/tp/code/ue-character-lab/Intermediate/PythonStub/unreal.py`, UE 5.8 headers
-under `/Users/Shared/Epic Games/UE_5.8/Engine`, and installed ACF 4.6 source. This handback supplies **manual
-editor steps**, not a Python script; there are no unaudited `unreal.*` calls to execute.
+under `/Users/Shared/Epic Games/UE_5.8/Engine`, and installed ACF 4.6 source. The non-animation script and every call/write are audited in [m1-assets-audit.md](m1-assets-audit.md).
+The following table also records the later manual montage authoring audit; no montage Python is requested.
 
 | Write / API | Audit and editability |
 | --- | --- |
@@ -221,8 +223,7 @@ editor steps**, not a Python script; there are no unaudited `unreal.*` calls to 
 | Blade notify callbacks / event settings | UE 5.8 AnimNotifyState.h exposes the EventReference overloads used by the native class. AnimTypes.h declares MontageTickType, filter/request/server/follower/weight settings EditAnywhere/BlueprintReadWrite; the local stub lists corresponding AnimNotifyEvent properties read/write. Author times/duration and track in Montage Editor UI; no direct Duration property write or placed-instance edit. Regenerate stub after building the new native class before any Python use. |
 | ACF trace setup | Source/public header exposes `SetupCollisionManager`, `SetTraceConfig`, `StartSingleTrace`, `StopSingleTrace`; source `UpdateCollisions` owns dedup and `bAutoApplyDamage` gates TakeDamage. C++ uses these calls and protected flags; no Python property mutation is requested. |
 | GAS activation/playback | Local UE 5.8 `AbilitySystemComponent_Abilities.cpp` TryActivateAbility checks locally before server forwarding; authoritative recheck retained. `AbilityTask_PlayMontageAndWait.h` signature/delegates audited. It supplies montage replication/cancellation through ASC; runtime observer proof remains required. |
-| Core ASC, input and training target state | Core #17 is merged at 9212b89; its implementation headers were inspected read-only there. Core commits are absent on A10's package base. Audit Core's final property metadata and regenerate the stub after build before authoring those defaults. Do not guess instance health writes. |
+| Core ASC, input and training target state | Core #17 is merged at 9212b89 and included in green 78c9437; the regenerated stub and Core default flags are audited in m1-assets-audit.md. Do not guess instance health writes. |
 
-All Blueprint/component creation and save steps use the editor UI. If the lead converts these steps to a
-script, audit each exact Python API against the regenerated local stub and each write against property flags
-before running it; this manual audit is not authorization to invent Python calls.
+Non-animation Blueprint/component creation and scoped saves use the tracked script. Later montage/notify
+authoring remains an editor UI step. Any future Python extension needs a fresh exact API/property audit.
