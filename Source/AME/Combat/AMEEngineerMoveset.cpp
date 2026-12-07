@@ -1,8 +1,55 @@
 #include "AMEEngineerMoveset.h"
 
 #include "AMEBladeWindowNotifyState.h"
+#include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Components/SkeletalMeshComponent.h"
+
+int32 UAMEEngineerMoveset::GetLightStepCount() const
+{
+    return LightChain.IsEmpty() ? 1 + LightFollowups.Num() : LightChain.Num();
+}
+
+FAMEAttackMove UAMEEngineerMoveset::GetLightMove(int32 Step) const
+{
+    if (!LightChain.IsEmpty())
+        return LightChain.IsValidIndex(Step) ? LightChain[Step].Move : FAMEAttackMove{};
+    if (Step == 0) return Light;
+    if (Step < 1 || !LightFollowups.IsValidIndex(Step - 1)) return {};
+
+    FAMEAttackMove Followup = Light;
+    Followup.Montage = LightFollowups[Step - 1];
+    return Followup;
+}
+
+float UAMEEngineerMoveset::GetLightJoinTime(int32 Step) const
+{
+    if (LightChain.IsEmpty()) return Step == 0 ? LightStepOneJoinTime : LightStepTwoJoinTime;
+    return LightChain[Step].JoinTime;
+}
+
+bool UAMEEngineerMoveset::CanJoinLightStep(int32 Step) const
+{
+    if (Step < 0 || Step >= GetLightStepCount() - 1) return false;
+    const auto Current = GetLightMove(Step).Montage;
+    const auto Next = GetLightMove(Step + 1).Montage;
+    const float JoinTime = GetLightJoinTime(Step);
+    return Current && Next && JoinTime >= 0.f && JoinTime < Current->GetPlayLength()
+        && (!LightChain.IsEmpty() || (Next != Light.Montage && Next != Current));
+}
+
+bool UAMEEngineerMoveset::IsAttackMontage(const UAnimMontage* Montage, bool bAlignedLungeOnly) const
+{
+    if (!Montage) return false;
+    if (Montage == Heavy.Montage || Montage == MovingHeavyMontage)
+        return !bAlignedLungeOnly || Heavy.bAlignLockedForwardMotion;
+    if (LightChain.IsEmpty()) return (!bAlignedLungeOnly || Light.bAlignLockedForwardMotion)
+        && (Montage == Light.Montage || LightFollowups.Contains(Montage));
+    return LightChain.ContainsByPredicate([Montage, bAlignedLungeOnly](const FAMELightComboStep& Step)
+    {
+        return Step.Move.Montage == Montage && (!bAlignedLungeOnly || Step.Move.bAlignLockedForwardMotion);
+    });
+}
 
 const TCHAR* FAMEAttackMove::GetConfigurationError(USkeletalMeshComponent* Mesh) const
 {
@@ -15,8 +62,9 @@ const TCHAR* FAMEAttackMove::GetConfigurationError(USkeletalMeshComponent* Mesh)
     if (Montage->SlotAnimTracks.Num() != 1 || Montage->SlotAnimTracks[0].SlotName != TEXT("DefaultSlot"))
         return TEXT("Attack montage must have exactly one DefaultSlot track");
     if (!FMath::IsNearlyEqual(Montage->RateScale, 1.f)) return TEXT("Attack montage RateScale must be 1");
-    // Translation scale zero does not suppress root rotation. M1 requires fully in-place clips.
-    if (Montage->HasRootMotion()) return TEXT("M1 montage must not contain root motion, including rotation");
+    if (!Montage->bEnableAutoBlendOut) return TEXT("Attack montage must blend out on completion");
+    if (Montage->HasRootMotion() && Mesh->GetAnimInstance()->RootMotionMode != ERootMotionMode::RootMotionFromMontagesOnly)
+        return TEXT("Root-motion attacks require Root Motion From Montages Only on the hidden mesh");
     for (const FCompositeSection& Section : Montage->CompositeSections)
     {
         if (!Section.NextSectionName.IsNone()) return TEXT("M1 montage sections must not link/loop");

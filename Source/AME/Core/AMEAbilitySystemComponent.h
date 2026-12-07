@@ -23,6 +23,8 @@ public:
     UFUNCTION(BlueprintPure, Category="AME|GAS") UAMEAttributeSet* GetVitals() const;
     UPROPERTY(BlueprintAssignable, Category="AME|GAS") FAMEDefeated OnDefeated;
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Replicated, Category="AME|GAS") int32 TeamId = 0;
+    // A placed practice target keeps its last hit point.
+    bool bPreventDefeat = false;
     UPROPERTY(EditDefaultsOnly, Category="AME|GAS", meta=(ClampMin="1")) float InitialMaxHealth = 100;
     UPROPERTY(EditDefaultsOnly, Category="AME|GAS", meta=(ClampMin="1")) float InitialMaxEnergy = 100;
     UPROPERTY(EditDefaultsOnly, Category="AME|GAS") TArray<TSubclassOf<UGameplayAbility>> StartupAbilities;

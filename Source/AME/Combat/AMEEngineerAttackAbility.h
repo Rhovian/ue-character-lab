@@ -26,10 +26,21 @@ public:
 
 protected:
     bool bHeavyAttack = false;
+    bool bMovingHeavy = false;
 
 private:
+    friend class UAMEBladeTraceComponent;
+    bool BufferLightFollowup();
+    void TryAdvanceLightCombo();
+
     UPROPERTY(Transient)
     TObjectPtr<UAMEBladeTraceComponent> Blade;
+    int32 LightStep = 0;
+    int32 PendingLightStep = 0;
+    int32 LightMontageInstanceID = INDEX_NONE;
+    int32 BufferedLightPresses = 0;
+    UFUNCTION()
+    void AuthoredMotionEnded();
     UFUNCTION()
     void Completed();
     UFUNCTION()
@@ -40,6 +51,9 @@ UCLASS()
 class AME_API UAMEEngineerLightAttack : public UAMEEngineerAttackAbility
 {
     GENERATED_BODY()
+
+public:
+    UAMEEngineerLightAttack();
 };
 
 UCLASS()
@@ -48,4 +62,12 @@ class AME_API UAMEEngineerHeavyAttack : public UAMEEngineerAttackAbility
     GENERATED_BODY()
 public:
     UAMEEngineerHeavyAttack() { bHeavyAttack = true; }
+};
+
+UCLASS()
+class AME_API UAMEEngineerMovingHeavyAttack : public UAMEEngineerHeavyAttack
+{
+    GENERATED_BODY()
+public:
+    UAMEEngineerMovingHeavyAttack() { bMovingHeavy = true; }
 };

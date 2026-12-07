@@ -1,5 +1,13 @@
 #include "AMEBladeTraceComponent.h"
 
+#include "AMEBladeMotion.h"
+#include "AMEBladeWindowNotifyState.h"
+#include "AMECombatLockOnComponent.h"
+#include "AMEEngineerAttackAbility.h"
+#include "AMEWeaponStanceComponent.h"
+#include "AMEWeaponStanceData.h"
+
+#include "../Core/AMEAbilitySystemComponent.h"
 #include "../Core/AMEGameplayLibrary.h"
 #include "ACMCollisionsMasterComponent.h"
 #include "AbilitySystemComponent.h"
@@ -8,17 +16,26 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/GameModeBase.h"
+#include "GameFramework/RootMotionSource.h"
+#include "UObject/UObjectGlobals.h"
 
 DEFINE_LOG_CATEGORY(LogAMECombat);
 
 namespace
 {
 const FName BladeTraceName(TEXT("AME_M1_Blade"));
+// Leave headroom over the accepted 200 cm/s walk and below the 250 cm/s moving-heavy jog threshold.
+constexpr float LightWalkSpeedLimit = 225.f;
 }
 
 UAMEBladeTraceComponent::UAMEBladeTraceComponent()
 {
+    PrimaryComponentTick.bCanEverTick = true;
+    PrimaryComponentTick.bStartWithTickEnabled = false;
+    PrimaryComponentTick.TickGroup = TG_PrePhysics;
+    SetIsReplicatedByDefault(true);
     bAutoApplyDamage = false;
     bAllowMultipleHitsPerSwing = false;
     bIgnoreOwner = true;
@@ -33,6 +50,14 @@ void UAMEBladeTraceComponent::BeginPlay()
     ClearCollisionChannels();
     if (ACharacter* Character = Cast<ACharacter>(GetOwner()))
     {
+        const auto* Weapon = Character->FindComponentByClass<UAMEWeaponStanceComponent>();
+        if (Weapon && Weapon->Stance && Weapon->Stance->CombatMoveset)
+            Moveset = Weapon->Stance->CombatMoveset;
+        BindGuard(*Character);
+        // GASP's AC_PreCMCTick runs UpdateRotation_PreCMC, which rewrites RotationRate.
+        AddTickPrerequisiteComponent(FindObjectFast<UActorComponent>(Character, TEXT("AC_PreCMCTick")));
+        if (UCharacterMovementComponent* Movement = Character->GetCharacterMovement())
+            Movement->AddTickPrerequisiteComponent(this);
         SetupCollisionManager(Character->GetMesh(), { ECC_Pawn });
         SetActorOwner(GetOwner());
         const AGameModeBase* GameMode = GetWorld() ? GetWorld()->GetAuthGameMode() : nullptr;
@@ -45,22 +70,69 @@ void UAMEBladeTraceComponent::BeginPlay()
         }
     }
     OnCollisionDetected.AddDynamic(this, &UAMEBladeTraceComponent::HandleBladeHit);
+    if (HitReaction.StartedAt >= 0. && PlayedHitReactionID == INDEX_NONE) OnRep_HitReaction();
 }
 
-const FAMEAttackMove& UAMEBladeTraceComponent::GetMove(bool bHeavy) const
+bool UAMEBladeTraceComponent::CanUseMovingHeavy() const
+{
+    const ACharacter* Character = Cast<ACharacter>(GetOwner());
+    const UCharacterMovementComponent* Movement = Character ? Character->GetCharacterMovement() : nullptr;
+    if (!Moveset || !Moveset->MovingHeavyMontage
+        || !Movement || !Movement->IsMovingOnGround() || Movement->IsCrouching())
+        return false;
+    const FVector Velocity = Movement->Velocity;
+    constexpr float MinJogSpeed = 250.f;
+    constexpr float ForwardDot = .866f;
+    return Velocity.SizeSquared2D() >= FMath::Square(MinJogSpeed)
+        && FVector::DotProduct(Velocity.GetSafeNormal2D(), Character->GetActorForwardVector()) >= ForwardDot;
+}
+
+bool UAMEBladeTraceComponent::TryBufferLightAttack()
+{
+    auto* Attack = Cast<UAMEEngineerAttackAbility>(SwingAbility.Get());
+    return GetOwner() && GetOwner()->HasAuthority() && Attack && Attack->BufferLightFollowup();
+}
+
+bool UAMEBladeTraceComponent::HasLightFollowup(int32 LightStep) const
+{
+    return Moveset && Moveset->CanJoinLightStep(LightStep);
+}
+
+bool UAMEBladeTraceComponent::IsLightJoinReady(int32 LightStep, float Position)
+{
+    if (!HasLightFollowup(LightStep) || IsTraceActive(BladeTraceName)) return false;
+    const float JoinTime = Moveset->GetLightJoinTime(LightStep);
+    if (Position < JoinTime) return false;
+    // ACF 4.6 StopSingleTrace queues removal. Wait for both the authored end and the actual trace close.
+    for (const FAnimNotifyEvent& Event : Move.Montage->Notifies)
+    {
+        if (Event.NotifyStateClass && Event.NotifyStateClass->IsA<UAMEBladeWindowNotifyState>())
+            return Position >= Event.GetEndTriggerTime();
+    }
+    return false;
+}
+
+FAMEAttackMove UAMEBladeTraceComponent::GetMove(bool bHeavy, bool bMovingHeavy, int32 LightStep) const
 {
     check(Moveset);
-    return bHeavy ? Moveset->Heavy : Moveset->Light;
+    FAMEAttackMove Attack = bHeavy ? Moveset->Heavy : Moveset->GetLightMove(LightStep);
+    if (bMovingHeavy) Attack.Montage = Moveset->MovingHeavyMontage;
+    if (const auto* Motion = Attack.Montage ? Attack.Montage->FindMetaDataByClass<UAMEBladeMotion>() : nullptr)
+    {
+        Attack.BladeStart = Motion->BladeStart;
+        Attack.BladeEnd = Motion->BladeEnd;
+    }
+    return Attack;
 }
 
-const TCHAR* UAMEBladeTraceComponent::GetConfigurationError(UAbilitySystemComponent* ASC, bool bHeavy) const
+const TCHAR* UAMEBladeTraceComponent::GetConfigurationError(
+    UAbilitySystemComponent* ASC, const FAMEAttackMove& Attack) const
 {
     const ACharacter* Character = Cast<ACharacter>(GetOwner());
     USkeletalMeshComponent* Mesh = Character ? Character->GetMesh() : nullptr;
     const UWorld* World = GetWorld();
     const AGameModeBase* GameMode = World ? World->GetAuthGameMode() : nullptr;
     if (!Character || !Mesh) return TEXT("Blade component requires a character with a hidden mannequin mesh");
-    if (!Moveset) return TEXT("Assign Moveset on the blade component template");
     if (!ASC) return TEXT("Shared ASC missing");
     if (ASC->GetAvatarActor() != Character) return TEXT("ASC avatar must be the engineer");
     if (!ASC->AbilityActorInfo.IsValid() || ASC->AbilityActorInfo->SkeletalMeshComponent.Get() != Mesh)
@@ -70,17 +142,38 @@ const TCHAR* UAMEBladeTraceComponent::GetConfigurationError(UAbilitySystemCompon
     if (Mesh->bEnableUpdateRateOptimizations) return TEXT("Disable update-rate optimizations on hidden mannequin");
     if (!GameMode || !GameMode->FindComponentByClass<UACMCollisionsMasterComponent>())
         return TEXT("Authoritative game mode requires ACF collision master");
-    return GetMove(bHeavy).GetConfigurationError(Mesh);
+    return Attack.GetConfigurationError(Mesh);
 }
 
-bool UAMEBladeTraceComponent::CanBegin(UAbilitySystemComponent* ASC, bool bHeavy) const
+bool UAMEBladeTraceComponent::CanBegin(
+    UAbilitySystemComponent* ASC, bool bHeavy, bool bMovingHeavy, int32 LightStep) const
 {
-    if (!GetOwner() || !GetOwner()->HasAuthority() || SwingAbility)
+    if (!GetOwner() || SwingAbility)
     {
-        UE_LOG(LogAMECombat, Verbose, TEXT("Attack rejected: no authority or another swing is active"));
+        UE_LOG(LogAMECombat, Verbose, TEXT("Attack rejected: no owner or another swing is active"));
         return false;
     }
-    if (const TCHAR* Error = GetConfigurationError(ASC, bHeavy))
+    if (!Moveset) return false;
+    const FAMEAttackMove Attack = GetMove(bHeavy, bMovingHeavy, LightStep);
+    if (!GetOwner()->HasAuthority()) return Attack.Montage != nullptr;
+    if (HitReaction.StartedAt >= 0.) return false;
+    if (bGuardHeld && !GetMatchingOpenedAttacker(bHeavy)) return false;
+    if (!bHeavy)
+    {
+        const auto* Character = Cast<ACharacter>(GetOwner());
+        const auto* Movement = Character ? Character->GetCharacterMovement() : nullptr;
+        if (!Movement || !Movement->IsMovingOnGround() || Movement->IsCrouching()
+            || (LightStep == 0 && Movement->Velocity.SizeSquared2D() > FMath::Square(LightWalkSpeedLimit)))
+            return false;
+    }
+    if (bMovingHeavy && (!CanUseMovingHeavy() || !Attack.Montage->HasRootMotion())) return false;
+    const auto* Stance = GetOwner()->FindComponentByClass<UAMEWeaponStanceComponent>();
+    if (!Stance || !Stance->State.bArmed || Stance->State.TransitionStart >= 0.)
+    {
+        UE_LOG(LogAMECombat, Verbose, TEXT("Attack rejected: weapon is not fully equipped"));
+        return false;
+    }
+    if (const TCHAR* Error = GetConfigurationError(ASC, Attack))
     {
         UE_LOG(LogAMECombat, Warning, TEXT("%s %s attack rejected: %s"), *GetNameSafe(GetOwner()),
             bHeavy ? TEXT("heavy") : TEXT("light"), Error);
@@ -94,16 +187,44 @@ bool UAMEBladeTraceComponent::CanBegin(UAbilitySystemComponent* ASC, bool bHeavy
     return true;
 }
 
-bool UAMEBladeTraceComponent::BeginSwing(UGameplayAbility* Ability, UAbilitySystemComponent* ASC, bool bHeavy)
+bool UAMEBladeTraceComponent::BeginSwing(UGameplayAbility* Ability, UAbilitySystemComponent* ASC, bool bHeavy,
+    bool bMovingHeavy, int32 LightStep)
 {
-    if (!Ability || !CanBegin(ASC, bHeavy))
+    ACharacter* Character = Cast<ACharacter>(GetOwner());
+    UCharacterMovementComponent* Movement = Character ? Character->GetCharacterMovement() : nullptr;
+    if (!Ability || !Movement || !CanBegin(ASC, bHeavy, bMovingHeavy, LightStep))
     {
         return false;
     }
+    if (Character->HasAuthority() && GuardPresentation.Phase != EAMEGuardPhase::None) CancelGuard();
+    StopHitRecoveryFacing();
+    if (bHeavy || LightStep == 0)
+    {
+        const auto* Lock = Character->FindComponentByClass<UAMECombatLockOnComponent>();
+        ComboLockTarget = Lock ? Lock->GetLiveLockedTarget() : nullptr;
+        const auto* Target = ComboLockTarget.Get();
+        ComboLockDirection = Target
+            ? (Target->GetActorLocation() - Character->GetActorLocation()).GetSafeNormal2D()
+            : FVector::ZeroVector;
+    }
     SwingAbility = Ability;
     SourceASC = ASC;
-    Move = GetMove(bHeavy);
+    Move = GetMove(bHeavy, bMovingHeavy, LightStep);
     bHeavySwing = bHeavy;
+    // CMC gives animation root motion precedence. The zero source holds movement until control is released.
+    TSharedPtr<FRootMotionSource_ConstantForce> Hold = MakeShared<FRootMotionSource_ConstantForce>();
+    // UE 5.8 FRootMotionSource::Matches uses InstanceName for server-to-owner ID matching.
+    // At a combo join the old hold can still be pending removal when the new one is applied.
+    Hold->InstanceName = FName(Ability->GetClass()->GetFName(), LightStep);
+    Hold->Settings.SetFlag(ERootMotionSourceSettingsFlags::IgnoreZAccumulate);
+    HoldSourceID = Movement->ApplyRootMotionSource(Hold);
+    SwingMovement = Movement;
+    SavedYawRate = Movement->RotationRate.Yaw;
+    bSavedControllerYaw = Character->bUseControllerRotationYaw;
+    Character->bUseControllerRotationYaw = false;
+    Movement->RotationRate.Yaw = 0;
+    SetComponentTickEnabled(true);
+    if (!Character->HasAuthority()) return true;
     // ACF 4.6 UpdateCollisions/StopSingleTrace already owns per-trace per-swing deduplication.
     // Exactly one montage notify state owns this trace window; no per-frame restarts.
     FTraceInfo Trace;
@@ -112,6 +233,19 @@ bool UAMEBladeTraceComponent::BeginSwing(UGameplayAbility* Ability, UAbilitySyst
     Trace.Radius = Move.TraceRadius;
     SetTraceConfig(BladeTraceName, Trace);
     return true;
+}
+
+void UAMEBladeTraceComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* Tick)
+{
+    Super::TickComponent(DeltaTime, TickType, Tick);
+    UpdateGuard();
+    if (UCharacterMovementComponent* Movement = SwingMovement.Get(); Movement && Movement->RotationRate.Yaw != 0)
+    {
+        SavedYawRate = Movement->RotationRate.Yaw;
+        Movement->RotationRate.Yaw = 0;
+    }
+    if (auto* Attack = Cast<UAMEEngineerAttackAbility>(SwingAbility.Get()))
+        Attack->TryAdvanceLightCombo();
 }
 
 bool UAMEBladeTraceComponent::MatchesNotify(USkeletalMeshComponent* Mesh, UAnimSequenceBase* Animation) const
@@ -139,6 +273,8 @@ void UAMEBladeTraceComponent::BeginBladeWindow(USkeletalMeshComponent* Mesh, UAn
         // intervals crossed within one update. ACF retains its per-swing ignore/crossframe state.
         UE_LOG(LogAMECombat, Verbose, TEXT("Blade notify begin: %s"), *GetNameSafe(GetOwner()));
         StartSingleTrace(BladeTraceName);
+        EmitDaggerFeedback(EAMEDaggerCue::Swing, Mesh->GetSocketLocation(Move.BladeStart));
+        TryConfirmedRiposte();
     }
 }
 
@@ -153,9 +289,14 @@ void UAMEBladeTraceComponent::EndBladeWindow(USkeletalMeshComponent* Mesh, UAnim
 
 void UAMEBladeTraceComponent::HandleBladeHit(const FHitResult& Hit)
 {
-    // ACF ignores the owner; Core owns target/team/live-state and damage/chip validation.
-    if (IsSwingPlaying() && IsTraceActive(BladeTraceName)
-        && !UAMEGameplayLibrary::ApplyDamage(SourceASC, Hit, Move.Damage, bHeavySwing, Move.BlockChipFraction))
+    if (!IsSwingPlaying() || !IsTraceActive(BladeTraceName) || Hit.GetActor() == ConfirmedRiposteHit.Get()) return;
+    const auto* Opened = GetMatchingOpenedAttacker(bHeavySwing);
+    const bool bMatchingHit = Opened && Opened->GetAvatarActor() == Hit.GetActor();
+    if (ApplyDaggerHit(Hit))
+    {
+        if (bMatchingHit) ClearOpening();
+    }
+    else
     {
         UE_LOG(LogAMECombat, Verbose, TEXT("Blade hit rejected by Core damage eligibility/tuning: %s"),
             *GetNameSafe(Hit.GetActor()));
@@ -167,20 +308,39 @@ void UAMEBladeTraceComponent::CloseWindow()
     StopSingleTrace(BladeTraceName);
 }
 
-void UAMEBladeTraceComponent::FinishSwing(UGameplayAbility* Ability)
+void UAMEBladeTraceComponent::ReleaseMovement(UGameplayAbility* Ability)
 {
-    if (SwingAbility != Ability)
+    if (!SwingAbility || SwingAbility != Ability)
     {
         return;
     }
-    CloseWindow();
+    if (bHeavySwing || !GetOwner() || !GetOwner()->HasAuthority()) SetComponentTickEnabled(false);
+    if (UCharacterMovementComponent* Movement = SwingMovement.Get())
+    {
+        Movement->RemoveRootMotionSourceByID(HoldSourceID);
+        if (Movement->RotationRate.Yaw == 0) Movement->RotationRate.Yaw = SavedYawRate;
+        if (ACharacter* Character = Movement->GetCharacterOwner())
+            Character->bUseControllerRotationYaw = bSavedControllerYaw;
+    }
+    SwingMovement.Reset();
+}
+
+void UAMEBladeTraceComponent::FinishSwing(UGameplayAbility* Ability)
+{
+    if (!SwingAbility || SwingAbility != Ability) return;
+    ReleaseMovement(Ability);
+    SetComponentTickEnabled(false);
+    if (GetOwner() && GetOwner()->HasAuthority()) CloseWindow();
     SwingAbility = nullptr;
     SourceASC = nullptr;
+    ConfirmedRiposteHit.Reset();
 }
 
 void UAMEBladeTraceComponent::EndPlay(const EEndPlayReason::Type Reason)
 {
     FinishSwing(SwingAbility);
+    EndHitReaction();
+    UnbindGuard();
     OnCollisionDetected.RemoveDynamic(this, &UAMEBladeTraceComponent::HandleBladeHit);
     Super::EndPlay(Reason);
 }

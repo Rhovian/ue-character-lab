@@ -8,6 +8,8 @@ public class AME : ModuleRules
 		// NavigationSystem is public for A20 ground-navmesh queries through its native StateTree flight task.
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine",
 			"GameplayAbilities", "GameplayTags", "GameplayTasks", "CollisionsManager",
-			"StateTreeModule", "GameplayStateTreeModule", "NavigationSystem", "EnhancedInput", "InputCore" });
+			"StateTreeModule", "GameplayStateTreeModule", "NavigationSystem", "EnhancedInput", "InputCore", "IKRig" });
+		PrivateDependencyModuleNames.Add("Niagara");
+		PrivateDependencyModuleNames.AddRange(new string[] { "AnimGraphRuntime", "BlendStack", "AnimationWarpingRuntime" });
 	}
 }

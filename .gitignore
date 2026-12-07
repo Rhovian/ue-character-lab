@@ -2,7 +2,10 @@ runs/
 .venv/
 __pycache__/
 .ruff_cache/
-.niles/
+/.niles/*
+!/.niles/skills/
+/.niles/skills/*
+!/.niles/skills/animation-handoff/
 .DS_Store
 
 # Unreal generated

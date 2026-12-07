@@ -23,6 +23,8 @@ APlayerController* UAMEPlayerControlComponent::Controller() const
 void UAMEPlayerControlComponent::BeginPlay()
 {
     Super::BeginPlay();
+    if (auto* PC = Controller())
+        PC->OnPossessedPawnChanged.AddDynamic(this, &ThisClass::ResetKeyboardGaitOnPossession);
     UpdateLocalInput();
 }
 
@@ -173,6 +175,8 @@ void UAMEPlayerControlComponent::TickComponent(float DeltaTime, ELevelTick TickT
 
 void UAMEPlayerControlComponent::EndPlay(const EEndPlayReason::Type Reason)
 {
+    if (auto* PC = Controller())
+        PC->OnPossessedPawnChanged.RemoveDynamic(this, &ThisClass::ResetKeyboardGaitOnPossession);
     // Teardown restores state without starting a new possession or autonomy command.
     RestoreEngineerState();
     ClearLocalInput();

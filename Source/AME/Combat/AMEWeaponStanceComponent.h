@@ -1,0 +1,95 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Components/ActorComponent.h"
+#include "Engine/TimerHandle.h"
+#include "AMEWeaponStanceComponent.generated.h"
+
+class UAMEWeaponStanceData;
+class UAnimInstance;
+class UAnimMontage;
+class UChildActorComponent;
+class UGameplayAbility;
+class USkeletalMeshComponent;
+class UStaticMeshComponent;
+
+USTRUCT(BlueprintType)
+struct FAMEWeaponStanceState
+{
+    GENERATED_BODY()
+
+    // Last completed stance. During a transfer, the destination is the opposite stance.
+    UPROPERTY(BlueprintReadOnly, Category = "Stance") bool bArmed = false;
+    UPROPERTY(BlueprintReadOnly, Category = "Stance") double TransitionStart = -1.;
+    UPROPERTY() bool bLocomotionIdleContext = false;
+};
+
+UCLASS(ClassGroup = "AME", meta = (BlueprintSpawnableComponent))
+class AME_API UAMEWeaponStanceComponent : public UActorComponent
+{
+    GENERATED_BODY()
+
+public:
+    UAMEWeaponStanceComponent();
+    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Stance") TObjectPtr<UAMEWeaponStanceData> Stance;
+    UPROPERTY(ReplicatedUsing = RefreshPresentation, VisibleInstanceOnly, BlueprintReadOnly, Category = "Stance")
+    FAMEWeaponStanceState State;
+
+    float GetToggleDuration() const;
+    float GetEquippedRetargetWeight() const;
+    float GetUnarmedIdleRetargetWeight() const;
+    bool HasLocomotionIdleContext() const;
+
+    UFUNCTION(BlueprintPure, Category = "AME|Stance")
+    static bool CanRunWithWeaponsStowed(const AActor* Character);
+    void RequestStowForRun();
+
+    void BeginToggle(UGameplayAbility* Ability);
+    void FinishToggle(UGameplayAbility* Ability, bool bCompleted);
+
+protected:
+    virtual void BeginPlay() override;
+    virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+    virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+
+private:
+    friend class UAMEBladeTraceComponent;
+    TWeakObjectPtr<UGameplayAbility> ToggleAbility;
+    TWeakObjectPtr<UChildActorComponent> VisualSlot;
+    TWeakObjectPtr<USkeletalMeshComponent> GameplayMesh;
+    TWeakObjectPtr<USkeletalMeshComponent> VisualMesh;
+    TWeakObjectPtr<UClass> InstalledGripClass;
+    TWeakObjectPtr<UAnimInstance> MainAnim;
+    TWeakObjectPtr<UAnimInstance> ArmsAnim;
+    TWeakObjectPtr<UAnimMontage> ArmLayer;
+    TWeakObjectPtr<UAnimMontage> NaturalMainMontageFade;
+    UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> Weapons[2];
+    FDelegateHandle BladePoseFinalizedHandle;
+    int32 BladeMotionInstanceId = INDEX_NONE;
+    FQuat PreviousBladeDeltas[2]{FQuat::Identity, FQuat::Identity};
+    FTimerHandle TransferTimers[2];
+    double LayerStart = -1.;
+    double NextRunStowRequest = 0.;
+    bool bLocalLocomotionIdleContext = false;
+
+    UFUNCTION(Server, Reliable)
+    void ServerStowForRun();
+
+    double ServerTime() const;
+    float GetTransferDuration() const;
+    void SetVisual(AActor* Child);
+    void ReleaseVisual();
+    UFUNCTION() void VisualInitialized();
+    void AttachWeapon(int32 Side, bool bHand);
+    void UpdateBladeMotion();
+    void PlayArmLayer(UAnimMontage* Montage, float Position, bool bRecoveringAttack = false);
+    void ClearLocomotionIdleContext();
+    bool CanBlendThroughAttackFade(const UAnimMontage* Montage) const;
+    UFUNCTION() void LocomotionUpdated(float DeltaSeconds, FVector OldLocation, FVector OldVelocity);
+    UFUNCTION() void ControllerChanged(APawn* Pawn, AController* OldController, AController* NewController);
+    UFUNCTION() void VisualEnded(AActor* Child, EEndPlayReason::Type Reason);
+    UFUNCTION() void BindAnimation();
+    UFUNCTION() void MainMontageStarted(UAnimMontage* Montage);
+    UFUNCTION() void MainMontageFading(UAnimMontage* Montage, bool bInterrupted);
+    UFUNCTION() void RefreshPresentation();
+};

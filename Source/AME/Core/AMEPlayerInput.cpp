@@ -3,15 +3,33 @@
 #include "AMEAbilitySystemComponent.h"
 #include "AMEDroneControl.h"
 #include "AMEGameplayLibrary.h"
+#include "AMEKeyboardGaitPawn.h"
+#include "../Combat/AMEBladeTraceComponent.h"
+#include "../Combat/AMECombatLockOnComponent.h"
+#include "../Combat/AMEEngineerAttackAbility.h"
+#include "../Combat/AMEWeaponStanceComponent.h"
 #include "Abilities/GameplayAbility.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
+#include "EnhancedPlayerInput.h"
 #include "Engine/LocalPlayer.h"
+#include "GameFramework/InputDeviceSubsystem.h"
 #include "GameFramework/PlayerController.h"
+#include "HAL/PlatformTime.h"
+#include "InputCoreTypes.h"
 #include "InputMappingContext.h"
+
+namespace
+{
+    constexpr double KeyboardTapMaxSeconds = .20;
+    constexpr double KeyboardSecondPressSeconds = .28;
+    enum EKeyboardGait : uint8 { Enabled = 1, Walk = 2, Sprint = 4, Strafe = 8 };
+}
 
 void UAMEPlayerControlComponent::ClearLocalInput()
 {
+    GuardEnd(FInputActionValue());
+    ReleaseKeyboardGait(Controller() ? Controller()->GetPawn() : nullptr);
     // UE 5.8 EnhancedInputComponent.h RemoveBindingByHandle and EnhancedInputSubsystemInterface.h
     // RemoveMappingContext already support removing only this component's bindings/contexts.
     if (BoundInput.IsValid())
@@ -48,6 +66,15 @@ void UAMEPlayerControlComponent::UpdateLocalInput()
         };
         Bind(LightAction, ETriggerEvent::Started, &UAMEPlayerControlComponent::Light);
         Bind(HeavyAction, ETriggerEvent::Started, &UAMEPlayerControlComponent::Heavy);
+        Bind(GuardAction, ETriggerEvent::Started, &UAMEPlayerControlComponent::GuardStart);
+        Bind(GuardAction, ETriggerEvent::Completed, &UAMEPlayerControlComponent::GuardEnd);
+        Bind(GuardAction, ETriggerEvent::Canceled, &UAMEPlayerControlComponent::GuardEnd);
+        Bind(WeaponStanceAction, ETriggerEvent::Started, &UAMEPlayerControlComponent::ToggleWeaponStance);
+        Bind(LockOnAction, ETriggerEvent::Started, &UAMEPlayerControlComponent::ToggleLockOn);
+        Bind(RunAction, ETriggerEvent::Triggered, &UAMEPlayerControlComponent::Run);
+        Bind(KeyboardGaitAction, ETriggerEvent::Started, &UAMEPlayerControlComponent::KeyboardGaitPressed);
+        Bind(KeyboardGaitAction, ETriggerEvent::Completed, &UAMEPlayerControlComponent::KeyboardGaitReleased);
+        Bind(KeyboardGaitAction, ETriggerEvent::Canceled, &UAMEPlayerControlComponent::KeyboardGaitCanceled);
         Bind(RadialAction, ETriggerEvent::Started, &UAMEPlayerControlComponent::RadialStart);
         Bind(RadialAction, ETriggerEvent::Completed, &UAMEPlayerControlComponent::RadialEnd);
         Bind(RadialAction, ETriggerEvent::Canceled, &UAMEPlayerControlComponent::RadialCancel);
@@ -71,22 +98,180 @@ void UAMEPlayerControlComponent::UpdateLocalInput()
         bContextsAdded = true;
         RadialCancel(FInputActionValue());
     }
+    UpdateKeyboardGait();
 }
 
-void UAMEPlayerControlComponent::Attack(TSubclassOf<UGameplayAbility> Ability)
+void UAMEPlayerControlComponent::ActivateCombatAbility(TSubclassOf<UGameplayAbility> Ability)
 {
     APlayerController* PC = Controller();
     if (!PC || PC->GetPawn() == Drone || bRadialOpen || !Ability) return;
     if (auto* ASC = UAMEAbilitySystemComponent::Find(PC->GetPawn()); UAMEGameplayLibrary::CanAttack(ASC))
         ASC->TryActivateAbilityByClass(Ability);
 }
-void UAMEPlayerControlComponent::Light(const FInputActionValue& Value) { Attack(LightAbility); }
-void UAMEPlayerControlComponent::Heavy(const FInputActionValue& Value) { Attack(HeavyAbility); }
+void UAMEPlayerControlComponent::Light(const FInputActionValue& Value) { RequestAttack(false); }
+void UAMEPlayerControlComponent::Heavy(const FInputActionValue& Value) { RequestAttack(true); }
+
+void UAMEPlayerControlComponent::GuardStart(const FInputActionValue& Value)
+{
+    const APlayerController* PC = Controller();
+    if (!PC || !PC->GetPawn() || PC->GetPawn() == Drone || bRadialOpen || bGuardInputHeld) return;
+    bGuardInputHeld = true;
+    ServerSetGuardHeld(true);
+}
+
+void UAMEPlayerControlComponent::GuardEnd(const FInputActionValue& Value)
+{
+    if (!bGuardInputHeld) return;
+    bGuardInputHeld = false;
+    ServerSetGuardHeld(false);
+}
+
+void UAMEPlayerControlComponent::ServerSetGuardHeld_Implementation(bool bHeld)
+{
+    const APlayerController* PC = Controller();
+    APawn* Pawn = PC ? PC->GetPawn() : nullptr;
+    if (!Pawn || Pawn == Drone || (bHeld && bRadialOpen)) return;
+    if (auto* Blade = Pawn->FindComponentByClass<UAMEBladeTraceComponent>())
+        Blade->SetGuardHeld(bHeld);
+}
+
+void UAMEPlayerControlComponent::RequestAttack(bool bHeavy)
+{
+    if (const APlayerController* PC = Controller(); PC && PC->GetPawn() != Drone && !bRadialOpen)
+        ServerAttack(bHeavy);
+}
+
+void UAMEPlayerControlComponent::ServerAttack_Implementation(bool bHeavy)
+{
+    const APlayerController* PC = Controller();
+    const APawn* Pawn = PC ? PC->GetPawn() : nullptr;
+    auto* Blade = Pawn ? Pawn->FindComponentByClass<UAMEBladeTraceComponent>() : nullptr;
+    if (!bHeavy && LightAbility && Blade && Blade->TryBufferLightAttack()) return;
+    const auto Configured = bHeavy ? HeavyAbility : LightAbility;
+    if (bHeavy && Configured == UAMEEngineerHeavyAttack::StaticClass() && Blade && Blade->CanUseMovingHeavy())
+        ActivateCombatAbility(UAMEEngineerMovingHeavyAttack::StaticClass());
+    else
+        ActivateCombatAbility(Configured);
+}
+
+void UAMEPlayerControlComponent::ToggleWeaponStance(const FInputActionValue& Value) { ActivateCombatAbility(WeaponStanceAbility); }
+
+void UAMEPlayerControlComponent::ToggleLockOn(const FInputActionValue& Value)
+{
+    const APlayerController* PC = Controller();
+    APawn* Pawn = PC ? PC->GetPawn() : nullptr;
+    if (!Pawn || Pawn == Drone || bRadialOpen) return;
+    if (auto* Lock = Pawn->FindComponentByClass<UAMECombatLockOnComponent>())
+        Lock->ToggleLockOn();
+}
+
+void UAMEPlayerControlComponent::Run(const FInputActionValue& Value)
+{
+    if (Value.Get<bool>()) RequestRunStow();
+}
+
+void UAMEPlayerControlComponent::RequestRunStow() const
+{
+    APlayerController* PC = Controller();
+    APawn* Pawn = PC ? PC->GetPawn() : nullptr;
+    if (!Pawn || Pawn == Drone || bRadialOpen) return;
+    if (auto* Weapon = Pawn->FindComponentByClass<UAMEWeaponStanceComponent>())
+        Weapon->RequestStowForRun();
+}
+
+void UAMEPlayerControlComponent::UpdateKeyboardGait()
+{
+    const auto* PC = Controller();
+    APawn* Pawn = PC->GetPawn();
+    if (!KeyboardGaitAction || !Pawn || Pawn == Drone || !Pawn->Implements<UAMEKeyboardGaitPawn>()) return;
+
+    const auto* Devices = UInputDeviceSubsystem::Get();
+    // UE 5.8 InputDeviceSubsystem.cpp can leave unclassified pads without a hardware type in PIE.
+    const bool bGamepad = (Devices
+        && Devices->GetMostRecentlyUsedHardwareDevice(PC->GetLocalPlayer()->GetPlatformUserId()).PrimaryDeviceType
+            == EHardwareDevicePrimaryType::Gamepad)
+        || PC->GetInputVectorKeyState(EKeys::Gamepad_Left2D).SizeSquared2D() > FMath::Square(.2);
+    const bool bShiftDown = KeyboardShiftDownAt >= 0.;
+    if (!bShiftDown && bGamepad)
+    {
+        ReleaseKeyboardGait(Pawn);
+        return;
+    }
+
+    const auto* Lock = Pawn->FindComponentByClass<UAMECombatLockOnComponent>();
+    const bool bLocked = Lock && Lock->GetLockedTarget();
+    if (bKeyboardRunLatched)
+    {
+        const auto* Input = Cast<UEnhancedPlayerInput>(PC->PlayerInput);
+        const bool bMoving = Input
+            && ((KeyboardMoveAction && Input->GetActionValue(KeyboardMoveAction).IsNonZero())
+                || (KeyboardWorldSpaceMoveAction && Input->GetActionValue(KeyboardWorldSpaceMoveAction).IsNonZero()));
+        bKeyboardRunLatched = !bLocked && (bMoving || (!bKeyboardRunHadMove && bShiftDown));
+        bKeyboardRunHadMove |= bMoving;
+        if (bKeyboardRunLatched) RequestRunStow();
+    }
+
+    const bool bWalk = !bShiftDown && !bKeyboardRunLatched;
+    const uint8 Gait = Enabled | (bWalk ? Walk : 0) | (bKeyboardRunLatched ? Sprint : 0) | (bLocked ? Strafe : 0);
+    if (Gait == LastKeyboardGait) return;
+    LastKeyboardGait = Gait;
+    IAMEKeyboardGaitPawn::Execute_ApplyKeyboardGait(Pawn, bWalk, bKeyboardRunLatched, bLocked);
+}
+
+void UAMEPlayerControlComponent::ReleaseKeyboardGait(APawn* Pawn)
+{
+    const bool bWasApplied = LastKeyboardGait != 0;
+    LastKeyboardGait = 0;
+    KeyboardGaitCanceled(FInputActionValue());
+    if (bWasApplied && IsValid(Pawn) && Pawn->Implements<UAMEKeyboardGaitPawn>())
+        IAMEKeyboardGaitPawn::Execute_ReleaseKeyboardGait(Pawn);
+}
+
+void UAMEPlayerControlComponent::KeyboardGaitPressed(const FInputActionValue& Value)
+{
+    const auto* PC = Controller();
+    APawn* Pawn = PC ? PC->GetPawn() : nullptr;
+    if (!Pawn || Pawn == Drone || !Pawn->Implements<UAMEKeyboardGaitPawn>()
+        || bRadialOpen || KeyboardShiftDownAt >= 0.) return;
+    auto* Lock = Pawn->FindComponentByClass<UAMECombatLockOnComponent>();
+
+    const double Now = FPlatformTime::Seconds();
+    if (!bKeyboardRunLatched && KeyboardTapReleasedAt >= 0.
+        && Now - KeyboardTapReleasedAt <= KeyboardSecondPressSeconds)
+    {
+        bKeyboardRunLatched = true;
+        bKeyboardRunHadMove = false;
+        if (Lock) Lock->ClearLockOn();
+    }
+    KeyboardShiftDownAt = Now;
+    KeyboardTapReleasedAt = -1.;
+}
+
+void UAMEPlayerControlComponent::KeyboardGaitReleased(const FInputActionValue& Value)
+{
+    const double Now = FPlatformTime::Seconds();
+    KeyboardTapReleasedAt = !bKeyboardRunLatched && KeyboardShiftDownAt >= 0.
+        && Now - KeyboardShiftDownAt <= KeyboardTapMaxSeconds ? Now : -1.;
+    KeyboardShiftDownAt = -1.;
+}
+
+void UAMEPlayerControlComponent::KeyboardGaitCanceled(const FInputActionValue&)
+{
+    KeyboardShiftDownAt = KeyboardTapReleasedAt = -1.;
+    bKeyboardRunLatched = false;
+}
+
+void UAMEPlayerControlComponent::ResetKeyboardGaitOnPossession(APawn* OldPawn, APawn*)
+{
+    ReleaseKeyboardGait(OldPawn);
+}
 
 void UAMEPlayerControlComponent::RadialStart(const FInputActionValue& Value)
 {
     APlayerController* PC = Controller();
     if (!PC) return;
+    GuardEnd(Value);
+    KeyboardGaitCanceled(Value);
     bRadialOpen = true;
     if (!bLookSuppressed) { PC->SetIgnoreLookInput(true); bLookSuppressed = true; }
     RadialSelection = PC->GetPawn() == Drone ? EAMEDroneCommand::Return : EAMEDroneCommand::Follow;

@@ -34,6 +34,13 @@ public:
     UPROPERTY(EditDefaultsOnly, Category="AME|Input") TObjectPtr<UInputMappingContext> CommandContext;
     UPROPERTY(EditDefaultsOnly, Category="AME|Input") TObjectPtr<UInputAction> LightAction;
     UPROPERTY(EditDefaultsOnly, Category="AME|Input") TObjectPtr<UInputAction> HeavyAction;
+    UPROPERTY(EditDefaultsOnly, Category="AME|Input") TObjectPtr<UInputAction> GuardAction;
+    UPROPERTY(EditDefaultsOnly, Category="AME|Input") TObjectPtr<UInputAction> WeaponStanceAction;
+    UPROPERTY(EditDefaultsOnly, Category="AME|Input") TObjectPtr<UInputAction> LockOnAction;
+    UPROPERTY(EditDefaultsOnly, Category="AME|Input") TObjectPtr<UInputAction> RunAction;
+    UPROPERTY(EditDefaultsOnly, Category="AME|Input") TObjectPtr<UInputAction> KeyboardGaitAction;
+    UPROPERTY(EditDefaultsOnly, Category="AME|Input") TObjectPtr<UInputAction> KeyboardMoveAction;
+    UPROPERTY(EditDefaultsOnly, Category="AME|Input") TObjectPtr<UInputAction> KeyboardWorldSpaceMoveAction;
     UPROPERTY(EditDefaultsOnly, Category="AME|Input") TObjectPtr<UInputAction> RadialAction;
     UPROPERTY(EditDefaultsOnly, Category="AME|Input") TObjectPtr<UInputAction> RadialSelectAction;
     UPROPERTY(EditDefaultsOnly, Category="AME|Input") TObjectPtr<UInputAction> FlightMoveAction;
@@ -41,6 +48,7 @@ public:
     UPROPERTY(EditDefaultsOnly, Category="AME|Input") TObjectPtr<UInputAction> FlightLookAction;
     UPROPERTY(EditDefaultsOnly, Category="AME|Input") TSubclassOf<UGameplayAbility> LightAbility;
     UPROPERTY(EditDefaultsOnly, Category="AME|Input") TSubclassOf<UGameplayAbility> HeavyAbility;
+    UPROPERTY(EditDefaultsOnly, Category="AME|Input") TSubclassOf<UGameplayAbility> WeaponStanceAbility;
     UPROPERTY(BlueprintReadOnly, Category="AME|Drone") TObjectPtr<APawn> Engineer;
     UPROPERTY(Replicated, BlueprintReadOnly, Category="AME|Drone") TObjectPtr<APawn> Drone;
     UPROPERTY(BlueprintReadOnly, Category="AME|Input") bool bRadialOpen = false;
@@ -52,6 +60,8 @@ protected:
     virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* Tick) override;
 private:
     UFUNCTION(Server, Reliable) void ServerDroneCommand(EAMEDroneCommand Command);
+    UFUNCTION(Server, Reliable) void ServerAttack(bool bHeavy);
+    UFUNCTION(Server, Reliable) void ServerSetGuardHeld(bool bHeld);
     void RecoverEngineer();
     void RestoreEngineerState();
     void BeginDirect();
@@ -61,7 +71,26 @@ private:
     void ClearLocalInput();
     void Light(const FInputActionValue& Value);
     void Heavy(const FInputActionValue& Value);
-    void Attack(TSubclassOf<UGameplayAbility> Ability);
+    void GuardStart(const FInputActionValue& Value);
+    void GuardEnd(const FInputActionValue& Value);
+    bool bGuardInputHeld = false;
+    void RequestAttack(bool bHeavy);
+    void ToggleWeaponStance(const FInputActionValue& Value);
+    void ToggleLockOn(const FInputActionValue& Value);
+    void Run(const FInputActionValue& Value);
+    void RequestRunStow() const;
+    void UpdateKeyboardGait();
+    void ReleaseKeyboardGait(APawn* Pawn);
+    void KeyboardGaitPressed(const FInputActionValue& Value);
+    void KeyboardGaitReleased(const FInputActionValue& Value);
+    void KeyboardGaitCanceled(const FInputActionValue& Value);
+    UFUNCTION() void ResetKeyboardGaitOnPossession(APawn* OldPawn, APawn* NewPawn);
+    double KeyboardShiftDownAt = -1.;
+    double KeyboardTapReleasedAt = -1.;
+    uint8 LastKeyboardGait = 0;
+    bool bKeyboardRunLatched = false;
+    bool bKeyboardRunHadMove = false;
+    void ActivateCombatAbility(TSubclassOf<UGameplayAbility> Ability);
     void RadialStart(const FInputActionValue& Value);
     void RadialSelect(const FInputActionValue& Value);
     void RadialEnd(const FInputActionValue& Value);

@@ -87,8 +87,12 @@ def component(bp, cls, name, parent_handle=None, existing_only=False):
 
 def asc(bp, team, abilities):
     _, value = component(bp, unreal.AMEAbilitySystemComponent, "AME_AbilitySystem")
+    granted = list(value.get_editor_property("startup_abilities"))
+    for ability in abilities:
+        if ability.static_class() not in granted:
+            granted.append(ability.static_class())
     configure(value, team_id=team, initial_max_health=100.0, initial_max_energy=100.0,
-              startup_abilities=abilities)
+              startup_abilities=granted)
 
 
 def inputs():
@@ -100,11 +104,9 @@ def inputs():
                   triggers=[], modifiers=[])
         actions.append(value)
     context = asset(CONTEXT, unreal.InputMappingContext, unreal.InputMappingContext_Factory())
-    # UE 5.8 InputMappingContext::UnmapAll/MapKey own mapping replacement; no custom mapping reconciliation.
-    context.unmap_all()
-    configure(context, mapping_profile_overrides={})
     for action, keys in zip(actions, (("LeftMouseButton", "Gamepad_FaceButton_Left"),
                                      ("RightMouseButton", "Gamepad_FaceButton_Top")), strict=True):
+        context.unmap_all_keys_from_action(action)
         for name in keys:
             key = unreal.Key()
             key.set_editor_property("key_name", name)  # transient struct
