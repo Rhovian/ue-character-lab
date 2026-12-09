@@ -17,15 +17,15 @@ namespace
 {
 void BuildOpponentTree()
 {
-    constexpr TCHAR PackageName[] = TEXT("/Game/AME/Enemy/ST_A11MeleeOpponent");
-    constexpr TCHAR Path[] = TEXT("/Game/AME/Enemy/ST_A11MeleeOpponent.ST_A11MeleeOpponent");
+    constexpr TCHAR PackageName[] = TEXT("/Game/AME/Enemy/ST_MeleeOpponent");
+    constexpr TCHAR Path[] = TEXT("/Game/AME/Enemy/ST_MeleeOpponent.ST_MeleeOpponent");
     UObject* Asset = FindObject<UObject>(nullptr, Path);
     if (!Asset && FPackageName::DoesPackageExist(PackageName))
     {
         Asset = LoadObject<UObject>(nullptr, Path);
         if (!Asset)
         {
-            UE_LOG(LogTemp, Error, TEXT("A11 StateTree package exists but %s failed to load"), Path);
+            UE_LOG(LogTemp, Error, TEXT("Opponent StateTree package exists but %s failed to load"), Path);
             return;
         }
     }
@@ -34,11 +34,11 @@ void BuildOpponentTree()
         UPackage* Package = CreatePackage(PackageName);
         auto* Factory = NewObject<UStateTreeFactory>();
         Factory->SetSchemaClass(UStateTreeComponentSchema::StaticClass());
-        Asset = Factory->FactoryCreateNew(UStateTree::StaticClass(), Package, TEXT("ST_A11MeleeOpponent"),
+        Asset = Factory->FactoryCreateNew(UStateTree::StaticClass(), Package, TEXT("ST_MeleeOpponent"),
             RF_Public | RF_Standalone | RF_Transactional, nullptr, nullptr);
         if (!Asset)
         {
-            UE_LOG(LogTemp, Error, TEXT("A11 StateTree factory could not create %s"), Path);
+            UE_LOG(LogTemp, Error, TEXT("Opponent StateTree factory could not create %s"), Path);
             return;
         }
         FAssetRegistryModule::AssetCreated(Asset);
@@ -75,17 +75,17 @@ void BuildOpponentTree()
     {
         Log.DumpToLog(Tree, LogTemp);
         Root->Children.Reset();
-        UE_LOG(LogTemp, Error, TEXT("A11 StateTree compile failed for %s"), Path);
+        UE_LOG(LogTemp, Error, TEXT("Opponent StateTree compile failed for %s"), Path);
         return;
     }
 
     Tree->MarkPackageDirty();
-    UE_LOG(LogTemp, Display, TEXT("A11 StateTree compiled. Save %s"), Path);
+    UE_LOG(LogTemp, Display, TEXT("Opponent StateTree compiled. Save %s"), Path);
 }
 
 FAutoConsoleCommand BuildOpponentTreeCommand(
-    TEXT("AME.A11.BuildTree"),
-    TEXT("Create, populate and compile the A11 opponent StateTree."),
+    TEXT("AME.Opponent.BuildTree"),
+    TEXT("Create, populate and compile the melee opponent StateTree."),
     FConsoleCommandDelegate::CreateStatic(&BuildOpponentTree));
 }
 

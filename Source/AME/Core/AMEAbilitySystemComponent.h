@@ -20,11 +20,14 @@ public:
 
     UFUNCTION(BlueprintPure, Category="AME|GAS") bool CanAct() const;
     UFUNCTION(BlueprintPure, Category="AME|GAS") bool IsDefeated() const;
+    // The one definition of a live enemy: another team's component with vitals that is not defeated.
+    bool IsLiveEnemy(const UAMEAbilitySystemComponent* Other) const;
     UFUNCTION(BlueprintPure, Category="AME|GAS") UAMEAttributeSet* GetVitals() const;
     UPROPERTY(BlueprintAssignable, Category="AME|GAS") FAMEDefeated OnDefeated;
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Replicated, Category="AME|GAS") int32 TeamId = 0;
-    // A placed practice target keeps its last hit point.
-    bool bPreventDefeat = false;
+    // While combat is being tuned nobody's health drops below 1, so a fight lasts as long as it is wanted.
+    // ame.Combat.NoDefeat sets it, and the \ key or AME.Combat.ToggleNoDefeat switches it during play.
+    static bool IsDefeatOff();
     UPROPERTY(EditDefaultsOnly, Category="AME|GAS", meta=(ClampMin="1")) float InitialMaxHealth = 100;
     UPROPERTY(EditDefaultsOnly, Category="AME|GAS", meta=(ClampMin="1")) float InitialMaxEnergy = 100;
     UPROPERTY(EditDefaultsOnly, Category="AME|GAS") TArray<TSubclassOf<UGameplayAbility>> StartupAbilities;

@@ -3,9 +3,11 @@
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
 #include "Engine/TimerHandle.h"
+#include "../Core/AMECombatControls.h"
 #include "AMEWeaponStanceComponent.generated.h"
 
 class UAMEWeaponStanceData;
+class UAnimInstance;
 class UAnimInstance;
 class UAnimMontage;
 class UChildActorComponent;
@@ -25,7 +27,7 @@ struct FAMEWeaponStanceState
 };
 
 UCLASS(ClassGroup = "AME", meta = (BlueprintSpawnableComponent))
-class AME_API UAMEWeaponStanceComponent : public UActorComponent
+class AME_API UAMEWeaponStanceComponent : public UActorComponent, public IAMECombatControls
 {
     GENERATED_BODY()
 
@@ -42,7 +44,12 @@ public:
 
     UFUNCTION(BlueprintPure, Category = "AME|Stance")
     static bool CanRunWithWeaponsStowed(const AActor* Character);
-    void RequestStowForRun();
+    virtual void RequestStowForRun() override;
+    // A guard and a swing both need the weapon fully in hand. A guard also needs the body free of other montages.
+    virtual bool AllowsGuard() const override;
+    virtual bool AllowsSwing() const override { return State.bArmed && State.TransitionStart < 0.; }
+    // Whether a montage on the main graph currently takes the body from the stance's layers.
+    bool HasBlockingMontage(const UAnimInstance& Anim, bool bAllowFadingAttack = false) const;
 
     void BeginToggle(UGameplayAbility* Ability);
     void FinishToggle(UGameplayAbility* Ability, bool bCompleted);
@@ -53,7 +60,6 @@ protected:
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
 private:
-    friend class UAMEBladeTraceComponent;
     TWeakObjectPtr<UGameplayAbility> ToggleAbility;
     TWeakObjectPtr<UChildActorComponent> VisualSlot;
     TWeakObjectPtr<USkeletalMeshComponent> GameplayMesh;

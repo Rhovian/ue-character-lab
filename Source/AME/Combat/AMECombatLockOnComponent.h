@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Components/ActorComponent.h"
+#include "../Core/AMECombatControls.h"
 #include "AMECombatLockOnComponent.generated.h"
 
 class AController;
@@ -10,20 +11,16 @@ class APlayerController;
 class UCharacterMovementComponent;
 
 UCLASS(ClassGroup="AME", meta=(BlueprintSpawnableComponent))
-class AME_API UAMECombatLockOnComponent : public UActorComponent
+class AME_API UAMECombatLockOnComponent : public UActorComponent, public IAMECombatControls
 {
     GENERATED_BODY()
 
 public:
     UAMECombatLockOnComponent();
 
-    UFUNCTION(BlueprintCallable, Category="AME|Combat")
-    void ToggleLockOn();
-
-    void ClearLockOn();
-
-    UFUNCTION(BlueprintPure, Category="AME|Combat")
-    AActor* GetLockedTarget() const;
+    virtual void ToggleLockOn() override;
+    virtual void ClearLockOn() override;
+    virtual AActor* GetLockedTarget() const override;
     AActor* GetLiveLockedTarget() const;
 
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;

@@ -40,6 +40,12 @@ Exploration only; GASP CMC and its hidden montage mannequin remain in place. Ini
   `OnDefeated(AActor* Avatar)` exactly once per component lifetime. This is a server gameplay delegate;
   clients observe replicated attributes/tags, not a second defeat event. M1 has no resurrection/reset contract.
   `State.Disabled`, `State.Blocking`, `State.Cover` and `State.Defeated` are shared GAS tags.
+  While `ame.Combat.NoDefeat` is on, as it is by default during combat tuning, Health clamps at 1 and no
+  character is defeated.
+  Melee contacts go through `UAMEMeleeComponent::Strike`, which resolves the guard and then calls
+  `ApplyResolvedHit`; see [Shared melee core](melee-core.md). `ApplyDamage` remains the non-melee entry and
+  honours a melee component's guard arc. Damage that passed through a block carries `State.Blocking` as a
+  dynamic asset tag on its spec.
   `State.Combat.Opening.HeavyPunish` follows a light deflect; `State.Combat.Opening.LightPunish` follows a heavy deflect. Core registers
   those tags only; applying/consuming openings is deferred A10 work. Disrupt is deferred.
 

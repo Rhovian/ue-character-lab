@@ -29,7 +29,7 @@ void UAMEAttributeSet::Clamp(const FGameplayAttribute& Attribute, float& NewValu
     else if (Attribute == GetHealthAttribute())
     {
         const auto* ASC = Cast<UAMEAbilitySystemComponent>(GetOwningAbilitySystemComponent());
-        const float Minimum = ASC && ASC->bPreventDefeat ? 1.f : 0.f;
+        const float Minimum = UAMEAbilitySystemComponent::IsDefeatOff() ? 1.f : 0.f;
         NewValue = ASC && ASC->IsDefeated() ? 0.f : FMath::Clamp(NewValue, Minimum, GetMaxHealth());
     }
     else if (Attribute == GetEnergyAttribute()) NewValue = FMath::Clamp(NewValue, 0.f, GetMaxEnergy());

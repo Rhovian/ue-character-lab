@@ -7,9 +7,9 @@ For a new stance set, start with the gameplay pawn, the visible character and a 
 With the CharacterLab editor open and regular PIE stopped, run from its checkout. The lead owns the editor slot. These commands start a fresh PIE session, activate the pawn's native toggle ability twice, sample through the outgoing fades, and end their own session.
 
 ```sh
-scripts/editor-py scripts/m1/capture_stance_transition.py idle --yaw 110
-scripts/editor-py scripts/m1/capture_stance_transition.py jog --start-xy -5500 -1100 --lead 0.9
-scripts/editor-py scripts/m1/capture_stance_transition.py jog --start-xy -5500 -1100 --lead 1.2
+scripts/editor-py scripts/unreal/capture_stance_transition.py idle --yaw 110
+scripts/editor-py scripts/unreal/capture_stance_transition.py jog --start-xy -5500 -1100 --lead 0.9
+scripts/editor-py scripts/unreal/capture_stance_transition.py jog --start-xy -5500 -1100 --lead 1.2
 ```
 
 The XY coordinates select open ground in `L_Greybox`. Choose open ground for the current map. Use the same leads, camera facing and pawn for before/after comparisons. The lead gives two different starting points in the stride. Motion matching can vary across runs, so use the recorded speed and poses to interpret differences. Finish with the ordinary gameplay input in lit PIE.
@@ -17,7 +17,7 @@ The XY coordinates select open ground in `L_Greybox`. Choose open ground for the
 Takes go into `runs/stance-transitions/` in the editor checkout. Compare the paths printed by the recorder.
 
 ```sh
-uv run python scripts/m1/summarize_stance_transition.py BEFORE.json AFTER.json --bone hand_l --bone foot_r
+uv run python scripts/unreal/summarize_stance_transition.py BEFORE.json AFTER.json --bone hand_l --bone foot_r
 ```
 
 Each evaluated frame records game time, montage position, stance state, actual weapon sockets, the separation of the projected held and sheathed weapon origins in centimeters, the per-arm destination flags, and component-space bone transforms as `[x, y, z, qx, qy, qz, qw]`. Translation is in centimeters. The three pose samples have different meanings.

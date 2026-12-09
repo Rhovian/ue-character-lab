@@ -132,7 +132,7 @@ Exact requested A20 binary reservations (lead confirms A21 separation and LFS ba
 
 No worker .umap/external-actor edits. Core input/fixture assets and nav level edits need their own lead
 reservations. Lead follows editor-session handback on the frozen package SHA; binaries stay in LFS.
-Asset slot script: `scripts/m1/a20_assets.py`; complete API/property audit and the one manual
+Asset slot script: `scripts/unreal/drone_assets.py`; complete API/property audit and the one manual
 StateTree setup operation are in [m1-assets-api-audit.md](m1-assets-api-audit.md). The lead runs it
 after A10, then Core assets, PIE stopped, and the Drone task CommonBase fix rebuilt. It creates
 missing native tuning/BP, configures Legacy visuals/materials/skill_join attachment and the CDO
@@ -156,7 +156,7 @@ Follow/direct keep a separate 60 s operator observation window, not a gameplay t
 
 ```
 Log LogAMEDrone Verbose
-ame.DroneM1 follow
+ame.Drone.Route follow
 ```
 
 Follow: walk, turn, stop and sprint. Shared category samples mode/location/accepted target/distance/
@@ -164,14 +164,14 @@ speed/stall at approximately 10 Hz (frame-rate bounded), hits, route failures an
 Modes: Hold=0 Follow=1 Reposition=2 Direct=3 Blocked=4 FollowWaiting=5. Inspect NavigationDestination/RouteFailure
 on authority/observers and Core HUD text. START/END is not evidence of successful steering.
 
-`ame.DroneM1 unreachable`: requests a within-range target raised beyond tuned goal projection;
+`ame.Drone.Route unreachable`: requests a within-range target raised beyond tuned goal projection;
 if tuning cannot fit that target in CommandRange it refuses with an error. Require
 unreachable-rejection PASS, Core HUD failure text and rejection-remains-stopped PASS at the
 printed check time. That second marker verifies persistent rejected state, not a physical-stall
 bound. It then issues a reachable command and requires explicit-recovery-command PASS (including
 empty failure text) and recovery-arrival PASS within the printed deadline/tuned Tolerance.
 
-`ame.DroneM1 obstructed`: requests a reachable straight lane, then creates its own air-only box,
+`ame.Drone.Route obstructed`: requests a reachable straight lane, then creates its own air-only box,
 marked unable to affect navigation, midway at the raised endpoint height. Ground path stays valid.
 Require flight-obstruction-bound PASS with FlightObstructed/zero velocity by the printed check
 time. Inspect hit/telemetry timestamps to prove BlockedSeconds from actual collision stop.
@@ -181,7 +181,7 @@ The probe then removes only its blocker, issues a fresh command and requires cle
 and recovery-arrival PASS. This specifically exercises stall-to-FlightObstructed wiring. It is not
 a nav-detour test; use manual course cases below for that guarantee. Preserve all failed results.
 
-`ame.DroneM1 corners`: targeted R1 check on an actual detour. With default tuning, lead places the
+`ame.Drone.Route corners`: targeted R1 check on an actual detour. With default tuning, lead places the
 normally grounded engineer at XY=(3300,-400) in PIE, so the probe starts near (3300,0) and commands
 +500 X across the d40 trunk at (3500,0). Build nav for this course first. Keep the engineer stationary
 and don't save the PIE setup. Other tuning uses the printed/chosen travel, so position the lane to
@@ -194,7 +194,7 @@ final Hold within Tolerance. No persistent orbit, rising stalled timer without h
 FlightObstructed in an otherwise clear route. Repeat the d40/spacing200 band and then d60/d80.
 This probe creates no obstacle or saved actor beyond its transient drone. No local run is claimed.
 
-`ame.DroneM1 direct`: enters through Core for device/camera/return checks. Timeout destroys its
+`ame.Drone.Route direct`: enters through Core for device/camera/return checks. Timeout destroys its
 drone, exercising Core loss handling. No hand-back to a defeated engineer is allowed by the current
 retention ruling. END means cleanup, not operator PASS. Stop PIE to abort: the world-cleanup hook
 clears the timer/delegates and destroys only the probe's transient drone/blocker. No reflected fixture

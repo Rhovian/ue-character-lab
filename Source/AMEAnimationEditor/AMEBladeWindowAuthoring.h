@@ -4,6 +4,7 @@
 #include "AMEBladeWindowAuthoring.generated.h"
 
 class UAnimMontage;
+class USkeletalMesh;
 
 UCLASS()
 class UAMEBladeWindowAuthoring : public UBlueprintFunctionLibrary
@@ -13,4 +14,8 @@ class UAMEBladeWindowAuthoring : public UBlueprintFunctionLibrary
 public:
     UFUNCTION(BlueprintCallable, Category = "AME|Animation Authoring")
     static bool ConfigureBladeWindow(UAnimMontage* Montage);
+
+    // Adds or moves a mesh-only socket on a project-owned mesh, such as a blade trace endpoint.
+    UFUNCTION(BlueprintCallable, Category = "AME|Animation Authoring")
+    static bool SetBladeSocket(USkeletalMesh* Mesh, FName Socket, FName Bone, FVector Location);
 };

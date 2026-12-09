@@ -1,6 +1,6 @@
 # A10 M1 non-animation asset slot
 
-Script: `scripts/m1/a10_assets.py`. Branch `editor/a10/m1-assets`, base integration `78c9437`.
+Script: `scripts/unreal/combat_assets.py`. Branch `editor/a10/m1-assets`, base integration `78c9437`.
 Lead reports that base builds green and has regenerated AME stubs. The initial script run passed and saved
 seven packages at lead session commit ef4cedf. The visual repair below is new and has not run in Unreal yet.
 Run A10 first, then Core's assets referencing its engineer/input, then A20. A10 has no Core/A20 **asset**
@@ -13,7 +13,7 @@ With PIE stopped, an exclusive editor slot, clean unrelated dirty packages and c
 the dedicated lead editor checkout containing this script and base 78c9437 binaries:
 
 ```sh
-scripts/editor-py scripts/m1/a10_assets.py
+scripts/editor-py scripts/unreal/combat_assets.py
 ```
 
 No build/reflection changes in this slot. Bound execution to five minutes; stop on exception, preserve the
@@ -29,7 +29,7 @@ Default mode saves exactly seven reserved packages, in this order (`--engineer-o
 4. `/Game/AME/Engineer/Input/IA_EngineerHeavy`
 5. `/Game/AME/Engineer/Input/IMC_EngineerCombat`
 6. `/Game/AME/Engineer/BP_Engineer_CMC`
-7. `/Game/AME/Combat/Fixtures/BP_TrainingTarget_M1`
+7. `/Game/AME/Combat/Fixtures/BP_TrainingTarget`
 
 Each is `Content/<path after /Game/>.uasset`. Script checks object package membership before mutation and
 validates the entire save set before any explicit save. Each successful save prints `A10_SAVED_PACKAGE <path>`;
@@ -78,7 +78,7 @@ If the expected inherited slot/attachment is absent, fail clearly rather than cr
 Apply only the engineer repair on the lead session branch containing the existing assets (2c6812e):
 
 ```sh
-scripts/editor-py scripts/m1/a10_assets.py --engineer-only
+scripts/editor-py scripts/unreal/combat_assets.py --engineer-only
 ```
 
 Expected saved package list is **only** `/Game/AME/Engineer/BP_Engineer_CMC`. This mode requires the existing
@@ -110,8 +110,8 @@ references (SkeletalMeshEditorSubsystem.cpp:607-697). That API cannot guarantee 
 mutation boundary. The script does not call it or attempt to override read-only properties. No Blueprint
 graph edit is required for Core ASC lookup, input routing or passive defeat handling.
 
-The two montage reservations remain **skipped**: `/Game/AME/Combat/Animation/AM_Engineer_Light_M1` and
-`AM_Engineer_Heavy_M1`. Later animation/notify work still follows `m1-handback.md`; no jump-loop substitute.
+The two montage reservations remain **skipped**: `/Game/AME/Combat/Animation/AM_Engineer_Light` and
+`AM_Engineer_Heavy`. Later animation/notify work still follows `m1-handback.md`; no jump-loop substitute.
 
 ## Audit: exact regenerated stub and native metadata
 

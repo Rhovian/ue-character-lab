@@ -1,36 +1,33 @@
 #include "AMEMeleeOpponent.h"
 
+#include "AMEOpponentAnimInstance.h"
 #include "AMEOpponentTask.h"
-#include "../Combat/AMEEngineerMoveset.h"
 #include "../Core/AMEAbilitySystemComponent.h"
-#include "../Core/AMEAttributeSet.h"
+#include "../Core/AMEBladeAttackAbility.h"
+#include "../Core/AMEBladeTraceComponent.h"
 #include "../Core/AMEGameplayLibrary.h"
 #include "../Core/AMEGameplayTags.h"
-#include "Animation/AnimMontage.h"
+#include "../Core/AMEMeleeComponent.h"
 #include "Animation/AnimSequence.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StateTreeComponent.h"
-#include "Curves/CurveFloat.h"
-#include "Engine/SkeletalMesh.h"
+#include "Engine/Engine.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/CharacterMovementComponent.h"
-#include "GameFramework/GameStateBase.h"
 #include "GameFramework/PlayerController.h"
-#include "GameFramework/RootMotionSource.h"
-#include "GameplayEffectExtension.h"
+#include "HAL/IConsoleManager.h"
 #include "Net/UnrealNetwork.h"
 #include "StateTreeExecutionContext.h"
 
 namespace
 {
 constexpr double MaxHeightDifference = 110.;
-// Close frontal gate with allowance for the engineer's capsule radius.
-constexpr double StrikeFacingDot = 0.82; // About 35 degrees either side of the committed facing.
-constexpr double StrikeHeight = 65.;
-constexpr float HitRecoveryTurnSpeed = 540.f;
-constexpr float HitImpactTurnSpeed = 1200.f;
-constexpr double BulkKnockbackFraction = 0.9;
-const FName DaggerKnockbackName(TEXT("AMEDaggerKnockback"));
+constexpr float BlockTurnSeconds = .15f;
+// It lines a swing up on its target during the windup, at the rate a locked-on player's body turns.
+constexpr float WindupTurnSpeed = 720.f;
+// Play-time choices for every opponent. They outlast a play session and reset with the process.
+TOptional<bool> DrillChoice[static_cast<int32>(EAMEOpponentDrill::Count)];
 }
 
 AAMEMeleeOpponent::AAMEMeleeOpponent()
@@ -42,6 +39,10 @@ AAMEMeleeOpponent::AAMEMeleeOpponent()
 
     GetMesh()->SetRelativeLocationAndRotation(FVector(0., 0., -88.), FRotator(0., -90., 0.));
     GetMesh()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    // The blade trace reads sockets off this mesh on the server whether or not it is on screen.
+    GetMesh()->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+    GetMesh()->bEnableUpdateRateOptimizations = false;
+    GetMesh()->SetAnimInstanceClass(UAMEOpponentAnimInstance::StaticClass());
 
     auto* Movement = GetCharacterMovement();
     Movement->bRunPhysicsWithNoController = true;
@@ -51,6 +52,10 @@ AAMEMeleeOpponent::AAMEMeleeOpponent()
 
     AbilitySystem = CreateDefaultSubobject<UAMEAbilitySystemComponent>(TEXT("AbilitySystem"));
     AbilitySystem->TeamId = 1;
+    LightAbility = UAMEBladeLightAttack::StaticClass();
+    AbilitySystem->StartupAbilities.Add(LightAbility);
+    Melee = CreateDefaultSubobject<UAMEMeleeComponent>(TEXT("Melee"));
+    Blade = CreateDefaultSubobject<UAMEBladeTraceComponent>(TEXT("Blade"));
     Behavior = CreateDefaultSubobject<UStateTreeComponent>(TEXT("Behavior"));
     Behavior->SetStartLogicAutomatically(false);
 }
@@ -62,88 +67,62 @@ UAbilitySystemComponent* AAMEMeleeOpponent::GetAbilitySystemComponent() const
 
 void AAMEMeleeOpponent::BeginPlay()
 {
-    AbilitySystem->bPreventDefeat = bPreventDefeat;
+    if (!Cast<UAMEOpponentAnimInstance>(GetMesh()->GetAnimInstance()))
+        GetMesh()->SetAnimInstanceClass(UAMEOpponentAnimInstance::StaticClass());
     Super::BeginPlay();
+    Melee->OnPresentationChanged.AddUObject(this, &AAMEMeleeOpponent::RefreshAnimation);
+    RefreshAnimation();
     if (!HasAuthority())
-    {
-        OnRep_Presentation();
         return;
-    }
 
-    const USkeletalMesh* Mesh = GetMesh()->GetSkeletalMeshAsset();
-    const auto* Skeleton = Mesh ? Mesh->GetSkeleton() : nullptr;
-    const auto IsCompatible = [Skeleton](const UAnimSequence* Clip)
-    {
-        return Skeleton && IsValid(Clip) && Clip->GetSkeleton() == Skeleton && Clip->GetPlayLength() > 0.f;
-    };
-    const UAnimSequence* Clips[] = { IdleAnimation.Get(), WalkAnimation.Get(), HitAnimation.Get(), DefeatAnimation.Get() };
+    const auto* Mesh = GetMesh();
+    const UAnimSequence* Clips[] = { IdleAnimation.Get(), WalkAnimation.Get(), DefeatAnimation.Get() };
     for (const UAnimSequence* Clip : Clips)
     {
-        if (!IsCompatible(Clip))
+        if (const TCHAR* Error = AMEMelee::GetClipError(Clip, Mesh, EAMEClipUse::Pose))
         {
-            UE_LOG(LogTemp, Error, TEXT("%s needs compatible idle, walk, hit and defeat animations"), *GetName());
+            UE_LOG(LogAMECombat, Error, TEXT("%s idle, walk or defeat animation: %s"), *GetName(), Error);
             return;
         }
     }
-    const bool bLegacyStrikeValid = IsCompatible(AttackAnimation) && StrikeTime > 0.f
-        && StrikeTime <= AttackAnimation->GetPlayLength();
-    if (!((!LightCombo.IsEmpty() || bLegacyStrikeValid)
-        && ApproachDistance <= StrikeDistance && ApproachDistance <= AcquisitionRadius && RecoveryTime > 0.f))
+    // The swings, the guard's clips and the hit reactions are checked where they are used, in the shared
+    // components.
+    if (!Blade->Moveset || Blade->Moveset->LightChain.IsEmpty() || !Melee->Reactions || !LightAbility
+        || ApproachDistance > AcquisitionRadius || RecoveryTime <= 0.f)
     {
-        UE_LOG(LogTemp, Error, TEXT("%s has invalid opponent timing or range defaults"), *GetName());
+        UE_LOG(LogAMECombat, Error, TEXT("%s needs a moveset with a light chain, a hit reaction set and valid ranges"),
+            *GetName());
         return;
     }
-    for (int32 Index = 0; Index < LightCombo.Num(); ++Index)
-    {
-        const auto& Step = LightCombo[Index];
-        const auto* Clip = Step.Animation.Get();
-        if (!IsCompatible(Clip) || !FMath::IsFinite(Clip->RateScale) || Clip->RateScale <= 0.f
-            || !(Step.ContactTime > 0.f && Step.ContactTime <= Clip->GetPlayLength()
-                && (Step.JoinTime == 0.f || (Index < LightCombo.Num() - 1
-                    && Step.JoinTime > Step.ContactTime && Step.JoinTime <= Clip->GetPlayLength()))))
-        {
-            UE_LOG(LogTemp, Error, TEXT("%s has an invalid animation, contact or join at LightCombo[%d]"), *GetName(), Index);
-            return;
-        }
-    }
 
-    OnRep_Presentation();
-    AbilitySystem->GetGameplayAttributeValueChangeDelegate(UAMEAttributeSet::GetHealthAttribute())
-        .AddUObject(this, &AAMEMeleeOpponent::HealthChanged);
+    Melee->OnStruck.AddUObject(this, &AAMEMeleeOpponent::Struck);
+    AbilitySystem->OnDefeated.AddDynamic(this, &AAMEMeleeOpponent::Defeated);
     Behavior->StartLogic();
+    ShowDrill();
 }
 
 void AAMEMeleeOpponent::EndPlay(const EEndPlayReason::Type Reason)
 {
-    AbilitySystem->GetGameplayAttributeValueChangeDelegate(UAMEAttributeSet::GetHealthAttribute()).RemoveAll(this);
+    AbilitySystem->OnDefeated.RemoveDynamic(this, &AAMEMeleeOpponent::Defeated);
+    Melee->OnPresentationChanged.RemoveAll(this);
+    Melee->OnStruck.RemoveAll(this);
     Super::EndPlay(Reason);
 }
 
 bool AAMEMeleeOpponent::IsLiveTarget(const APawn* Pawn) const
 {
-    const auto* OtherASC = UAMEAbilitySystemComponent::Find(Pawn);
-    return OtherASC && OtherASC != AbilitySystem && OtherASC->TeamId != AbilitySystem->TeamId
-        && OtherASC->GetVitals() && !OtherASC->IsDefeated() && Pawn->IsPlayerControlled() && !Pawn->IsHidden();
+    return AbilitySystem->IsLiveEnemy(UAMEAbilitySystemComponent::Find(Pawn)) && Pawn->IsPlayerControlled()
+        && !Pawn->IsHidden();
 }
 
 bool AAMEMeleeOpponent::Approach(double Now)
 {
-    if (Now < ReadyAt || (!bEngagePlayers && Presentation.Pose == EAMEOpponentPose::Hit && Now < AnimationEndsAt))
-    {
-        if (Now >= AnimationEndsAt)
-            Show(EAMEOpponentPose::Idle);
-        return false;
-    }
-
-    if (!UAMEGameplayLibrary::CanAttack(AbilitySystem))
-    {
-        Show(EAMEOpponentPose::Idle);
-        return false;
-    }
-
-    const APawn* Pawn = FindTarget(AcquisitionRadius);
+    // A reaction or a struck guard holds it where it stands.
+    const APawn* Pawn = Melee->IsReacting() || Melee->GetGuardPhase() == EAMEGuardPhase::Hit || Now < ReadyAt
+        || !UAMEGameplayLibrary::CanAttack(AbilitySystem) ? nullptr : FindTarget(AcquisitionRadius);
     if (!Pawn)
     {
+        StopApproach();
         Show(EAMEOpponentPose::Idle);
         return false;
     }
@@ -158,7 +137,7 @@ bool AAMEMeleeOpponent::Approach(double Now)
 
 APawn* AAMEMeleeOpponent::FindTarget(float Radius) const
 {
-    if (!bEngagePlayers)
+    if (!IsDrill(EAMEOpponentDrill::Engage))
         return nullptr;
 
     APawn* Best = nullptr;
@@ -181,94 +160,45 @@ APawn* AAMEMeleeOpponent::FindTarget(float Radius) const
     return Best;
 }
 
-bool AAMEMeleeOpponent::BeginAttack(double Now, int32 Step)
+bool AAMEMeleeOpponent::BeginAttack(double Now)
 {
-    Target.Reset();
-    if (!UAMEGameplayLibrary::CanAttack(AbilitySystem) || (Step == 0 && Now < ReadyAt))
+    if (Melee->IsReacting() || Now < ReadyAt || !FindTarget(ApproachDistance))
         return false;
-    APawn* Pawn = FindTarget(Step == 0 ? ApproachDistance : StrikeDistance);
-    if (!Pawn)
-        return false;
-    Target = Pawn;
-
     StopApproach();
-    // Commit facing at windup. A sidestep can leave the strike arc before the impact sample.
-    const FVector Direction = (Pawn->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
-    if (!Direction.IsNearlyZero())
-        SetActorRotation(Direction.Rotation());
-
-    if (LightCombo.IsEmpty())
-    {
-        ImpactAt = Now + StrikeTime;
-        AnimationEndsAt = Now + AttackAnimation->GetPlayLength();
-    }
-    else
-    {
-        const auto& Swing = LightCombo[Step];
-        const auto* Clip = Swing.Animation.Get();
-        const float EndTime = Swing.JoinTime > 0.f ? Swing.JoinTime : Clip->GetPlayLength();
-        ImpactAt = Now + Swing.ContactTime / Clip->RateScale;
-        AnimationEndsAt = Now + EndTime / Clip->RateScale;
-    }
-    ReadyAt = AnimationEndsAt + RecoveryTime;
-    Show(EAMEOpponentPose::Attack, Step);
-    return true;
+    Show(EAMEOpponentPose::Idle);
+    // The same press the player's light button makes. The shared attack ability and its press buffer do the rest.
+    IAMECombatControls::PressAttack(this, false, LightAbility);
+    return Blade->IsSwinging();
 }
 
-bool AAMEMeleeOpponent::AdvanceAttack(double Now)
+bool AAMEMeleeOpponent::AdvanceAttack(double Now, float DeltaSeconds)
 {
-    if (Presentation.Pose != EAMEOpponentPose::Attack || !UAMEGameplayLibrary::CanAttack(AbilitySystem))
-        return true;
-    if (Now < ImpactAt)
-        return false;
-
-    if (APawn* Pawn = Target.Get())
+    if (!Blade->IsSwinging())
     {
-        Target.Reset(); // Consume before calling Core, which can synchronously trigger reactions.
-        if (!IsLiveTarget(Pawn))
-            return true;
-        const FVector Origin = GetActorLocation();
-        const FVector End = Pawn->GetActorLocation();
-        const FVector Offset = End - Origin;
-        FCollisionQueryParams Query(SCENE_QUERY_STAT(A11OpponentStrike), false, this);
-        Query.AddIgnoredActor(Pawn);
-        if (Offset.SizeSquared2D() <= FMath::Square(StrikeDistance)
-            && FMath::Abs(Offset.Z) <= StrikeHeight
-            && FVector::DotProduct(GetActorForwardVector(), Offset.GetSafeNormal2D()) >= StrikeFacingDot
-            && !GetWorld()->LineTraceTestByChannel(Origin, End, ECC_Visibility, Query))
-        {
-            const FHitResult Hit(Pawn, Cast<UPrimitiveComponent>(Pawn->GetRootComponent()), End,
-                -Offset.GetSafeNormal());
-            bool bDeflected;
-            UAMEGameplayLibrary::ApplyMeleeHit(AbilitySystem, Hit, Damage, false, bDeflected);
-            if (Presentation.Pose != EAMEOpponentPose::Attack)
-                return true;
-            if (bDeflected)
-            {
-                UAnimSequence* Recoil = DeflectAnimation ? DeflectAnimation.Get() : HitAnimation.Get();
-                AnimationEndsAt = Now + Recoil->GetPlayLength();
-                ReadyAt = FMath::Max(ReadyAt, AnimationEndsAt);
-                Show(EAMEOpponentPose::Deflected);
-                return true;
-            }
-        }
-    }
-    if (LightCombo.IsEmpty())
+        ReadyAt = Now + RecoveryTime;
         return true;
-    if (Now < AnimationEndsAt)
+    }
+    const APawn* Pawn = FindTarget(AcquisitionRadius);
+    if (!Pawn)
         return false;
-
-    // Resolve the crossed contact before a crossed join. Start the next read on this tick.
-    const int32 Next = Presentation.Step + 1;
-    return !LightCombo.IsValidIndex(Next) || !BeginAttack(Now, Next);
+    // It keeps pressing while it has a target, as a player working through a chain does.
+    IAMECombatControls::PressAttack(this, false, LightAbility);
+    if (Blade->IsWindingUp())
+    {
+        // Commit facing by contact. A sidestep after the blade is live leaves the swing behind.
+        const FVector Toward = (Pawn->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
+        const FRotator Current = GetActorRotation();
+        if (!Toward.IsNearlyZero())
+            SetActorRotation(FRotator(Current.Pitch, FMath::FixedTurn(static_cast<float>(Current.Yaw),
+                static_cast<float>(Toward.Rotation().Yaw), WindupTurnSpeed * DeltaSeconds), Current.Roll));
+    }
+    return false;
 }
 
 bool AAMEMeleeOpponent::Recover(double Now)
 {
-    if (Now >= AnimationEndsAt)
-        Show(EAMEOpponentPose::Idle);
-    return Now >= ReadyAt && !AbilitySystem->HasMatchingGameplayTag(AMETags::HeavyPunish)
-        && !AbilitySystem->HasMatchingGameplayTag(AMETags::LightPunish);
+    Show(EAMEOpponentPose::Idle);
+    return Now >= ReadyAt && !Melee->IsReacting() && !IsOpened();
 }
 
 void AAMEMeleeOpponent::StopApproach()
@@ -277,170 +207,119 @@ void AAMEMeleeOpponent::StopApproach()
     GetCharacterMovement()->StopMovementImmediately();
 }
 
-void AAMEMeleeOpponent::HealthChanged(const FOnAttributeChangeData& Data)
+bool AAMEMeleeOpponent::InterruptForReaction()
 {
-    // At the practice floor GAS still reports the incoming damage modifier.
-    const bool bHitAtFloor = AbilitySystem->bPreventDefeat && Data.NewValue == 1.f && Data.GEModData
-        && Data.GEModData->EvaluatedData.ModifierOp == EGameplayModOp::Additive
-        && Data.GEModData->EvaluatedData.Magnitude < 0.f;
-    if (Data.NewValue >= Data.OldValue && !bHitAtFloor)
-        return;
-
     StopApproach();
-    Target.Reset();
-    RecoveryAttacker.Reset();
-    bTurnOnImpact = false;
-    if (Data.NewValue <= 0.f)
-    {
-        Behavior->StopLogic(TEXT("Opponent defeated"));
-        Show(EAMEOpponentPose::Defeated);
-        return;
-    }
-
-    UAnimSequence* HitReaction = nullptr;
-    if (Data.GEModData)
-    {
-        const auto& Spec = Data.GEModData->EffectSpec;
-        const auto Context = Spec.GetContext();
-        auto* Source = Context.GetSourceObject();
-        const auto* Response = Cast<UAMEMeleeImpactResponse>(Source);
-        const FName Name = Response ? Response->Reaction : NAME_None;
-        const auto Usable = [this](UAnimSequence* Clip) -> UAnimSequence*
-        {
-            return IsValid(Clip) && Clip->GetSkeleton() == HitAnimation->GetSkeleton()
-                && Clip->GetPlayLength() > 0.f && FMath::IsFinite(Clip->RateScale) && Clip->RateScale > 0.f
-                ? Clip : nullptr;
-        };
-        EAMEMeleeRecoil Recoil;
-        if (UAMEGameplayLibrary::GetMeleeRecoil(Spec, Recoil))
-        {
-            RecoveryAttacker = Context.GetEffectCauser();
-            bTurnOnImpact = Response && Response->bTurnToAttackerOnImpact;
-            if (const auto* Override = Name.IsNone() ? nullptr : DirectionalHitReactionOverrides.Find(Name))
-                HitReaction = Usable(Override->Clips.FindRef(Recoil).Get());
-            if (!HitReaction)
-                HitReaction = Usable(DirectionalHitReactions.FindRef(Recoil).Get());
-        }
-        else if (!Name.IsNone())
-            HitReaction = Usable(HitReactionsByName.FindRef(Name).Get());
-        else if (auto* Move = Cast<UAnimMontage>(Source))
-            HitReaction = Usable(HitReactionsByMontage.FindRef(Move).Get());
-    }
-
-    // Preserve the existing interruption and recovery timing when swapping the visual.
-    const double Now = GetWorld()->GetTimeSeconds();
-    AnimationEndsAt = Now + HitAnimation->GetPlayLength();
-    ReadyAt = FMath::Max(ReadyAt, AnimationEndsAt);
-    if (!bEngagePlayers && HitReaction)
-        AnimationEndsAt = Now + HitReaction->GetPlayLength() / HitReaction->RateScale;
-    HitTurnStartsAt = bTurnOnImpact ? Now : FMath::Lerp(Now, AnimationEndsAt, 0.5);
-    bAwaitingKnockbackTravel = !bTurnOnImpact && RecoveryAttacker.IsValid();
-    Show(EAMEOpponentPose::Hit, 0, HitReaction);
+    return true;
 }
 
-bool AAMEMeleeOpponent::IsInBulkKnockbackTravel()
+bool AAMEMeleeOpponent::IsOpened() const
 {
-    const auto Source = GetCharacterMovement()->GetRootMotionSource(DaggerKnockbackName);
-    if (!Source || Source->GetScriptStruct() != FRootMotionSource_MoveToDynamicForce::StaticStruct()
-        || Source->Status.HasFlag(ERootMotionSourceStatusFlags::Finished)
-        || Source->Status.HasFlag(ERootMotionSourceStatusFlags::MarkedForRemoval))
-        return false;
-
-    // CMC's MoveToDynamicForce maps curve values along the post-cap StartLocation-to-TargetLocation path.
-    const auto& Travel = static_cast<const FRootMotionSource_MoveToDynamicForce&>(*Source);
-    float Peak = 1.f;
-    if (Travel.TimeMappingCurve)
-    {
-        float Minimum;
-        Travel.TimeMappingCurve->GetValueRange(Minimum, Peak);
-    }
-    const FVector Path = Travel.TargetLocation - Travel.StartLocation;
-    const FVector Moved = GetActorLocation() - Travel.StartLocation;
-    return Moved.X * Path.X + Moved.Y * Path.Y < BulkKnockbackFraction * Peak * Path.SizeSquared2D();
+    return AbilitySystem->HasMatchingGameplayTag(AMETags::HeavyPunish)
+        || AbilitySystem->HasMatchingGameplayTag(AMETags::LightPunish);
 }
 
-void AAMEMeleeOpponent::TurnDuringHitRecovery(double Now, float DeltaSeconds)
+void AAMEMeleeOpponent::HoldGuard()
 {
-    if (Presentation.Pose != EAMEOpponentPose::Hit || Now <= HitTurnStartsAt)
-        return;
-
-    const auto* Attacker = RecoveryAttacker.Get();
-    const auto* AttackerASC = UAMEAbilitySystemComponent::Find(Attacker);
-    if (!AttackerASC || AttackerASC->IsDefeated())
-        return;
-    if (bAwaitingKnockbackTravel && IsInBulkKnockbackTravel())
-    {
-        HitTurnStartsAt = Now;
-        // Keep enough recovery time for the full shortest-arc turn even after a capped or interrupted shove.
-        const double TurnEndsAt = Now + 180. / HitRecoveryTurnSpeed;
-        AnimationEndsAt = FMath::Max(AnimationEndsAt, TurnEndsAt);
-        ReadyAt = FMath::Max(ReadyAt, TurnEndsAt);
-        return;
-    }
-    bAwaitingKnockbackTravel = false;
-    const double TurnSeconds = FMath::Min(Now, AnimationEndsAt) - FMath::Max(Now - DeltaSeconds, HitTurnStartsAt);
-    if (TurnSeconds <= 0.)
-        return;
-
-    const FVector Toward = (Attacker->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
-    if (!Toward.IsNearlyZero())
-    {
-        const auto Current = GetActorRotation();
-        const float TurnSpeed = bTurnOnImpact ? HitImpactTurnSpeed : HitRecoveryTurnSpeed;
-        const double Yaw = FMath::FixedTurn(Current.Yaw, Toward.Rotation().Yaw, TurnSpeed * TurnSeconds);
-        if (!FMath::IsNearlyEqual(Current.Yaw, Yaw))
-            SetActorRotation(FRotator(Current.Pitch, Yaw, Current.Roll));
-    }
+    // The same intent a player's guard button gives. A counter opening keeps the guard down until it is spent
+    // or expires.
+    Melee->SetGuardHeld(IsDrill(EAMEOpponentDrill::Guard) && !Blade->IsSwinging() && !IsOpened());
 }
 
-void AAMEMeleeOpponent::Show(EAMEOpponentPose Pose, int32 Step, UAnimSequence* HitReaction)
+bool AAMEMeleeOpponent::IsDrill(EAMEOpponentDrill Switch) const
 {
-    if (Presentation.Pose == Pose && Presentation.Step == Step && Pose != EAMEOpponentPose::Hit)
-        return;
+    const bool bPlaced[] = { bEngagePlayers, bGuardEverything };
+    return DrillChoice[static_cast<int32>(Switch)].Get(bPlaced[static_cast<int32>(Switch)]);
+}
 
-    Presentation.Pose = Pose;
-    Presentation.Step = Step;
-    Presentation.HitReaction = HitReaction;
-    Presentation.StartedAt = GetWorld()->GetTimeSeconds();
-    ++Presentation.Revision; // Consecutive dagger hits can replay the same clip on clients.
-    OnRep_Presentation();
+void AAMEMeleeOpponent::ShowDrill() const
+{
+    const auto State = [this](EAMEOpponentDrill Switch) { return IsDrill(Switch) ? TEXT("ON") : TEXT("off"); };
+    const FString Text = FString::Printf(TEXT("Opponent    [  attacks you: %s     ]  guards: %s     \\  nobody can be defeated: %s"),
+        State(EAMEOpponentDrill::Engage), State(EAMEOpponentDrill::Guard),
+        UAMEAbilitySystemComponent::IsDefeatOff() ? TEXT("ON") : TEXT("off"));
+    UE_LOG(LogAMECombat, Log, TEXT("%s"), *Text);
+    if (GEngine) GEngine->AddOnScreenDebugMessage(static_cast<uint64>(GetTypeHash(StaticClass())), 6.f, FColor::Yellow, Text);
+}
+
+void AAMEMeleeOpponent::SwitchDrill(UWorld* World, EAMEOpponentDrill Switch, const TArray<FString>& Args)
+{
+    TActorIterator<AAMEMeleeOpponent> First(World);
+    auto& Choice = DrillChoice[static_cast<int32>(Switch)];
+    Choice = Args.IsEmpty() ? !(First ? First->IsDrill(Switch) : Choice.Get(false)) : Args[0].ToBool();
+    if (First) First->ShowDrill();
+}
+
+namespace
+{
+FAutoConsoleCommandWithWorldAndArgs DrillCommands[] = {
+    { TEXT("AME.Opponent.Engage"), TEXT("Switch whether opponents attack players. Optional 0 or 1."),
+        FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+        { AAMEMeleeOpponent::SwitchDrill(World, EAMEOpponentDrill::Engage, Args); }) },
+    { TEXT("AME.Opponent.Guard"), TEXT("Switch whether opponents hold a guard. Optional 0 or 1."),
+        FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+        { AAMEMeleeOpponent::SwitchDrill(World, EAMEOpponentDrill::Guard, Args); }) },
+};
+}
+
+void AAMEMeleeOpponent::Struck(const FAMEMeleeContact& Contact)
+{
+    // A guard squares up to its attacker at once.
+    if (Contact.Outcome != EAMEContactOutcome::Clean)
+        Melee->TurnToFace(Contact.Attacker, BlockTurnSeconds);
+}
+
+void AAMEMeleeOpponent::Defeated(AActor* Avatar)
+{
+    Behavior->StopLogic(TEXT("Opponent defeated"));
+    StopApproach();
+    Show(EAMEOpponentPose::Defeated);
+}
+
+void AAMEMeleeOpponent::Show(EAMEOpponentPose InPose)
+{
+    if (Pose == InPose)
+        return;
+    Pose = InPose;
+    RefreshAnimation();
     ForceNetUpdate();
 }
 
-void AAMEMeleeOpponent::OnRep_Presentation()
+void AAMEMeleeOpponent::RefreshAnimation()
 {
-    UAnimSequence* Clip = nullptr;
+    // The base pose. Swings and hit reactions are montages on the slot above it.
+    const UAnimSequenceBase* Clip = nullptr;
     bool bLoop = false;
-    switch (Presentation.Pose)
+    float Position = 0.f;
+    double StartedAt = 0.;
+    if (Pose == EAMEOpponentPose::Defeated)
+        Clip = DefeatAnimation;
+    else if (Pose == EAMEOpponentPose::Walk)
     {
-    case EAMEOpponentPose::Idle: Clip = IdleAnimation; bLoop = true; break;
-    case EAMEOpponentPose::Walk: Clip = WalkAnimation; bLoop = true; break;
-    case EAMEOpponentPose::Attack:
-        Clip = LightCombo.IsValidIndex(Presentation.Step) ? LightCombo[Presentation.Step].Animation : AttackAnimation;
-        break;
-    case EAMEOpponentPose::Hit: Clip = Presentation.HitReaction ? Presentation.HitReaction : HitAnimation; break;
-    case EAMEOpponentPose::Deflected: Clip = DeflectAnimation ? DeflectAnimation : HitAnimation; break;
-    case EAMEOpponentPose::Defeated: Clip = DefeatAnimation; break;
+        Clip = WalkAnimation;
+        bLoop = true;
     }
-    if (Clip)
+    else if (const auto* Guard = Melee->GetGuardClip(Position, StartedAt, bLoop))
+        Clip = Guard;
+    else
     {
-        GetMesh()->PlayAnimation(Clip, bLoop);
-        if (!HasAuthority() && Presentation.Pose == EAMEOpponentPose::Attack && !LightCombo.IsEmpty())
-        {
-            if (const auto* GameState = GetWorld()->GetGameState())
-            {
-                const double Elapsed = GameState->GetServerWorldTimeSeconds() - Presentation.StartedAt;
-                const double Position = FMath::Clamp(Elapsed * Clip->RateScale, 0., double(Clip->GetPlayLength()));
-                GetMesh()->SetPosition(Position, false);
-            }
-        }
+        Clip = IdleAnimation;
+        bLoop = true;
     }
+
+    auto* Sequence = Cast<UAnimSequence>(const_cast<UAnimSequenceBase*>(Clip));
+    auto* Anim = Cast<UAMEOpponentAnimInstance>(GetMesh()->GetAnimInstance());
+    if (!Sequence || !Anim || (ShownClip == Clip && ShownStartedAt == StartedAt))
+        return;
+    ShownClip = Clip;
+    ShownStartedAt = StartedAt;
+    Anim->Play(Sequence, bLoop, bLoop ? PoseBlendSeconds : ActionBlendSeconds, Position);
 }
 
 void AAMEMeleeOpponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
     Super::GetLifetimeReplicatedProps(OutLifetimeProps);
-    DOREPLIFETIME(AAMEMeleeOpponent, Presentation);
+    DOREPLIFETIME(AAMEMeleeOpponent, Pose);
 }
 
 EStateTreeRunStatus FAMEOpponentTask::EnterState(FStateTreeExecutionContext& Context,
@@ -460,12 +339,12 @@ EStateTreeRunStatus FAMEOpponentTask::Tick(FStateTreeExecutionContext& Context, 
 {
     auto& Opponent = *CastChecked<AAMEMeleeOpponent>(Context.GetOwner());
     const double Now = Opponent.GetWorld()->GetTimeSeconds();
-    Opponent.TurnDuringHitRecovery(Now, DeltaTime);
+    Opponent.HoldGuard();
     bool bComplete = false;
     switch (Context.GetInstanceData(*this).Phase)
     {
     case EAMEOpponentPhase::Approach: bComplete = Opponent.Approach(Now); break;
-    case EAMEOpponentPhase::Attack: bComplete = Opponent.AdvanceAttack(Now); break;
+    case EAMEOpponentPhase::Attack: bComplete = Opponent.AdvanceAttack(Now, DeltaTime); break;
     case EAMEOpponentPhase::Recover: bComplete = Opponent.Recover(Now); break;
     }
     return bComplete ? EStateTreeRunStatus::Succeeded : EStateTreeRunStatus::Running;

@@ -1,6 +1,6 @@
 # A20 M1 asset slot — one script and API audit
 
-Script: `scripts/m1/a20_assets.py`. Branch `editor/a20/m1-assets`, created from
+Script: `scripts/unreal/drone_assets.py`. Branch `editor/a20/m1-assets`, created from
 `origin/mechanic-girl-stand-in` 78c9437858c02dd227579a48c0f63b4a67496424, then rebased onto
 `pkg/a20/13-fix-statetree-task` 9f02e790677864913d76c0e355e03259d08f5817 as instructed.
 No worker editor/UBT/MCP access or binary writes. Lead must review/merge/build the task-base fix
@@ -35,13 +35,13 @@ rewrites or saves that tree, so reruns preserve the manual binding and compiled 
 Then the lead runs, from the dedicated checkout with compatible rebuilt source:
 
 ```sh
-scripts/editor-py scripts/m1/a20_assets.py
+scripts/editor-py scripts/unreal/drone_assets.py
 ```
 
 If the script commit is not checked out there, the equivalent worker-path invocation is:
 
 ```sh
-scripts/editor-py /Users/tp/.niles/trees/Users/tp/code/ue-character-lab/pkg/a20/13-drone/scripts/m1/a20_assets.py
+scripts/editor-py /Users/tp/.niles/trees/Users/tp/code/ue-character-lab/pkg/a20/13-drone/scripts/unreal/drone_assets.py
 ```
 
 Return the full output verbatim. The worker will not run either command.

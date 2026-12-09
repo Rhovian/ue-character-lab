@@ -1,7 +1,7 @@
 #include "AMEHUD.h"
 
+#include "AMECombatControls.h"
 #include "AMEDroneControl.h"
-#include "../Combat/AMECombatLockOnComponent.h"
 #include "AMEPlayerControlComponent.h"
 #include "Engine/Canvas.h"
 #include "GameFramework/Pawn.h"
@@ -14,8 +14,7 @@ void AAMEHUD::DrawHUD()
     const auto* Input = PC ? PC->FindComponentByClass<UAMEPlayerControlComponent>() : nullptr;
     if (!Canvas || !Input) return;
     const APawn* Pawn = PC->GetPawn();
-    const auto* Lock = Pawn ? Pawn->FindComponentByClass<UAMECombatLockOnComponent>() : nullptr;
-    const AActor* Target = Lock ? Lock->GetLockedTarget() : nullptr;
+    const AActor* Target = IAMECombatControls::FindLockedTarget(Pawn);
     FVector2D Center;
     if (IsValid(Target) && PC->ProjectWorldLocationToScreen(Target->GetActorLocation(), Center, true))
     {

@@ -49,7 +49,7 @@ With PIE stopped, the Niles lead runs the following from the editor checkout aft
 verifying the configured LFS backup.
 
 ```sh
-scripts/editor-py scripts/m1/apply_mechanic_girl_grip.py
+scripts/editor-py scripts/unreal/apply_mechanic_girl_grip.py
 ```
 
 This copies changed finger tracks from `AS_MechanicGirl_DaggerGripDraft` into
@@ -107,9 +107,8 @@ To check both paths, stow once at rest, then hold forward and press **Q** to dra
   `TwinDaggers_Attack1_1`. Tap during swing one for `Attack1_2`, then during swing two for `Attack1_3`.
   Holding the button plays one swing. Stop tapping to play the current swing’s recovery. With movement
   input held, the engineer resumes walking afterward. The opener allows up to 225 cm/s on the ground.
-- In `DA_EngineerMoveset`, **Light → Montage** selects the opener and **Light Followups** contains swings
-  two and three in order. **Light Step One Join Time** and **Light Step Two Join Time** use montage seconds
-  (0.259 and 0.333 for this set). These match the joins in the source `Attack1_All` at the current playback
+- In `DA_EngineerMoveset`, **Light Chain** lists the three swings in order. Each step's **Join Time** uses
+  montage seconds (0.259 and 0.333 for this set). These match the joins in the source `Attack1_All` at the current playback
   rate. A queued swing waits for the outgoing blade window and trace to close before it starts.
 - Operator playtest, 2026-12-05. Both heavy clips are accepted. **Right Mouse** from rest plays
   `TwinDaggers_Attack10` through `AM_Engineer_Heavy_Attack10` at 0.90×. A forward jog selects
@@ -117,7 +116,7 @@ To check both paths, stow once at rest, then hold forward and press **Q** to dra
   Both use the native heavy ability path. Hit windows are provisional.
 - Both clips carry the source daggers’ hand-relative motion from `ik_hand_l/r` onto the gameplay
   `weapon_l/r` tracks. **AME Blade Motion** metadata applies the deltas to the saved grip and selects
-  the right-weapon sweep sockets. The previous assignments remain available as `AM_Engineer_Heavy_M1`
+  the right-weapon sweep sockets. The previous assignments remain available as `AM_Engineer_Heavy`
   and `AM_Engineer_MovingHeavy` in the same folder.
 - After adding an **AME Blade Live Window** to a project attack montage, run the editor-only
   **Configure Blade Window** function to set the queued, unfiltered notify flags required by combat.

@@ -1,13 +1,11 @@
 #include "AMEPlayerControlComponent.h"
 
 #include "AMEAbilitySystemComponent.h"
+#include "AMECombatControls.h"
 #include "AMEDroneControl.h"
 #include "AMEGameplayLibrary.h"
 #include "AMEKeyboardGaitPawn.h"
-#include "../Combat/AMEBladeTraceComponent.h"
-#include "../Combat/AMECombatLockOnComponent.h"
-#include "../Combat/AMEEngineerAttackAbility.h"
-#include "../Combat/AMEWeaponStanceComponent.h"
+#include "AMEMeleeComponent.h"
 #include "Abilities/GameplayAbility.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
@@ -24,6 +22,38 @@ namespace
     constexpr double KeyboardTapMaxSeconds = .20;
     constexpr double KeyboardSecondPressSeconds = .28;
     enum EKeyboardGait : uint8 { Enabled = 1, Walk = 2, Sprint = 4, Strafe = 8 };
+}
+
+void IAMECombatControls::ForEach(const APawn* Pawn, TFunctionRef<void(IAMECombatControls&)> Function)
+{
+    if (!Pawn) return;
+    if (auto* Controls = Cast<IAMECombatControls>(const_cast<APawn*>(Pawn))) Function(*Controls);
+    for (UActorComponent* Component : Pawn->GetComponents())
+    {
+        if (auto* Controls = Cast<IAMECombatControls>(Component)) Function(*Controls);
+    }
+}
+
+bool IAMECombatControls::All(const APawn* Pawn, TFunctionRef<bool(IAMECombatControls&)> Function)
+{
+    bool bAll = true;
+    ForEach(Pawn, [&](IAMECombatControls& Controls) { bAll = bAll && Function(Controls); });
+    return bAll;
+}
+
+void IAMECombatControls::PressAttack(APawn* Pawn, bool bHeavy, TSubclassOf<UGameplayAbility> Ability)
+{
+    bool bHandled = false;
+    ForEach(Pawn, [&](IAMECombatControls& Controls) { bHandled = bHandled || Controls.HandleAttack(bHeavy, Ability); });
+    auto* ASC = bHandled || !Ability ? nullptr : UAMEAbilitySystemComponent::Find(Pawn);
+    if (UAMEGameplayLibrary::CanAttack(ASC)) ASC->TryActivateAbilityByClass(Ability);
+}
+
+AActor* IAMECombatControls::FindLockedTarget(const APawn* Pawn)
+{
+    AActor* Target = nullptr;
+    ForEach(Pawn, [&Target](IAMECombatControls& Controls) { if (!Target) Target = Controls.GetLockedTarget(); });
+    return Target;
 }
 
 void UAMEPlayerControlComponent::ClearLocalInput()
@@ -131,8 +161,8 @@ void UAMEPlayerControlComponent::ServerSetGuardHeld_Implementation(bool bHeld)
     const APlayerController* PC = Controller();
     APawn* Pawn = PC ? PC->GetPawn() : nullptr;
     if (!Pawn || Pawn == Drone || (bHeld && bRadialOpen)) return;
-    if (auto* Blade = Pawn->FindComponentByClass<UAMEBladeTraceComponent>())
-        Blade->SetGuardHeld(bHeld);
+    if (auto* Melee = UAMEMeleeComponent::Find(Pawn))
+        Melee->SetGuardHeld(bHeld);
 }
 
 void UAMEPlayerControlComponent::RequestAttack(bool bHeavy)
@@ -144,14 +174,9 @@ void UAMEPlayerControlComponent::RequestAttack(bool bHeavy)
 void UAMEPlayerControlComponent::ServerAttack_Implementation(bool bHeavy)
 {
     const APlayerController* PC = Controller();
-    const APawn* Pawn = PC ? PC->GetPawn() : nullptr;
-    auto* Blade = Pawn ? Pawn->FindComponentByClass<UAMEBladeTraceComponent>() : nullptr;
-    if (!bHeavy && LightAbility && Blade && Blade->TryBufferLightAttack()) return;
-    const auto Configured = bHeavy ? HeavyAbility : LightAbility;
-    if (bHeavy && Configured == UAMEEngineerHeavyAttack::StaticClass() && Blade && Blade->CanUseMovingHeavy())
-        ActivateCombatAbility(UAMEEngineerMovingHeavyAttack::StaticClass());
-    else
-        ActivateCombatAbility(Configured);
+    APawn* Pawn = PC ? PC->GetPawn() : nullptr;
+    if (Pawn && Pawn != Drone && !bRadialOpen)
+        IAMECombatControls::PressAttack(Pawn, bHeavy, bHeavy ? HeavyAbility : LightAbility);
 }
 
 void UAMEPlayerControlComponent::ToggleWeaponStance(const FInputActionValue& Value) { ActivateCombatAbility(WeaponStanceAbility); }
@@ -161,8 +186,7 @@ void UAMEPlayerControlComponent::ToggleLockOn(const FInputActionValue& Value)
     const APlayerController* PC = Controller();
     APawn* Pawn = PC ? PC->GetPawn() : nullptr;
     if (!Pawn || Pawn == Drone || bRadialOpen) return;
-    if (auto* Lock = Pawn->FindComponentByClass<UAMECombatLockOnComponent>())
-        Lock->ToggleLockOn();
+    IAMECombatControls::ForEach(Pawn, [](IAMECombatControls& Controls) { Controls.ToggleLockOn(); });
 }
 
 void UAMEPlayerControlComponent::Run(const FInputActionValue& Value)
@@ -175,8 +199,7 @@ void UAMEPlayerControlComponent::RequestRunStow() const
     APlayerController* PC = Controller();
     APawn* Pawn = PC ? PC->GetPawn() : nullptr;
     if (!Pawn || Pawn == Drone || bRadialOpen) return;
-    if (auto* Weapon = Pawn->FindComponentByClass<UAMEWeaponStanceComponent>())
-        Weapon->RequestStowForRun();
+    IAMECombatControls::ForEach(Pawn, [](IAMECombatControls& Controls) { Controls.RequestStowForRun(); });
 }
 
 void UAMEPlayerControlComponent::UpdateKeyboardGait()
@@ -198,8 +221,7 @@ void UAMEPlayerControlComponent::UpdateKeyboardGait()
         return;
     }
 
-    const auto* Lock = Pawn->FindComponentByClass<UAMECombatLockOnComponent>();
-    const bool bLocked = Lock && Lock->GetLockedTarget();
+    const bool bLocked = IAMECombatControls::FindLockedTarget(Pawn) != nullptr;
     if (bKeyboardRunLatched)
     {
         const auto* Input = Cast<UEnhancedPlayerInput>(PC->PlayerInput);
@@ -233,7 +255,6 @@ void UAMEPlayerControlComponent::KeyboardGaitPressed(const FInputActionValue& Va
     APawn* Pawn = PC ? PC->GetPawn() : nullptr;
     if (!Pawn || Pawn == Drone || !Pawn->Implements<UAMEKeyboardGaitPawn>()
         || bRadialOpen || KeyboardShiftDownAt >= 0.) return;
-    auto* Lock = Pawn->FindComponentByClass<UAMECombatLockOnComponent>();
 
     const double Now = FPlatformTime::Seconds();
     if (!bKeyboardRunLatched && KeyboardTapReleasedAt >= 0.
@@ -241,7 +262,7 @@ void UAMEPlayerControlComponent::KeyboardGaitPressed(const FInputActionValue& Va
     {
         bKeyboardRunLatched = true;
         bKeyboardRunHadMove = false;
-        if (Lock) Lock->ClearLockOn();
+        IAMECombatControls::ForEach(Pawn, [](IAMECombatControls& Controls) { Controls.ClearLockOn(); });
     }
     KeyboardShiftDownAt = Now;
     KeyboardTapReleasedAt = -1.;

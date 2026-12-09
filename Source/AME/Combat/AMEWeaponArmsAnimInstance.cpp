@@ -1,6 +1,6 @@
 #include "AMEWeaponArmsAnimInstance.h"
 
-#include "AMEBladeTraceComponent.h"
+#include "../Core/AMEBladeTraceComponent.h"
 #include "AMECombatLockOnComponent.h"
 #include "AMEWeaponStanceComponent.h"
 #include "AMEWeaponStanceData.h"
@@ -144,11 +144,12 @@ void UAMEWeaponArmsAnimInstance::UpdateRootFacing(float DeltaSeconds)
     HitFacingWeight = 0.f;
     const auto* Character = Cast<ACharacter>(PawnOwner.Get());
     const auto* Blade = Character ? Character->FindComponentByClass<UAMEBladeTraceComponent>() : nullptr;
-    if (!Blade) return;
+    const UAMEMeleeComponent* Melee = Blade ? UAMEMeleeComponent::Find(Character) : nullptr;
+    if (!Melee) return;
 
     const auto* Mesh = GetSkelMeshComponent();
     auto* Anim = Mesh->GetAnimInstance();
-    if (Blade->PlayedHitReactionID == INDEX_NONE)
+    if (Melee->GetReactionMontageID() == INDEX_NONE)
     {
         const auto* Lock = Character->FindComponentByClass<UAMECombatLockOnComponent>();
         const auto* Movement = Character->GetCharacterMovement();
@@ -176,7 +177,7 @@ void UAMEWeaponArmsAnimInstance::UpdateRootFacing(float DeltaSeconds)
 
     LockFacingPoseWeight = 0.f;
     bHeldLockFacingPose = bSeedGaspFacing = false;
-    const auto* Instance = Anim ? Anim->GetMontageInstanceForID(Blade->PlayedHitReactionID) : nullptr;
+    const auto* Instance = Anim ? Anim->GetMontageInstanceForID(Melee->GetReactionMontageID()) : nullptr;
     if (!Instance || !Instance->Montage) return;
     const float Position = Instance->GetPosition();
     const auto* Segment = Instance->Montage->SlotAnimTracks[0].AnimTrack.GetSegmentAtTime(Position);
@@ -186,10 +187,10 @@ void UAMEWeaponArmsAnimInstance::UpdateRootFacing(float DeltaSeconds)
 
     // Simulated peers keep CMC's smoothing once the turn starts. The local driver uses its recovery yaw.
     const bool bSimulated = Character->GetLocalRole() == ROLE_SimulatedProxy;
-    const bool bUseSmoothedFacing = bSimulated && Blade->HitReactionTime() >= Blade->RecoveryTurnStart;
+    const bool bUseSmoothedFacing = bSimulated && Melee->GetPresentationTime() >= Melee->GetRecoveryTurnStart();
     const FQuat Basis = Character->GetBaseRotationOffset();
     const FQuat HitFacing = bUseSmoothedFacing ? Mesh->GetComponentQuat() * Basis.Inverse()
-        : FRotator(0., Blade->RecoveryFacingYaw, 0.).Quaternion();
+        : FRotator(0., Melee->GetRecoveryFacingYaw(), 0.).Quaternion();
     const FQuat Root = Clip->ExtractRootTrackTransform(FAnimExtractContext(double(ClipTime)), nullptr).GetRotation();
     HitRootRotation = (Mesh->GetComponentQuat().Inverse() * HitFacing * Basis * Root).Rotator();
     HitFacingWeight = 1.f;
@@ -238,11 +239,14 @@ void UAMEWeaponArmsAnimInstance::UpdateGuardOverlay(float DeltaSeconds)
     const UAnimInstance* MainAnim = Mesh ? Mesh->GetAnimInstance() : nullptr;
     const auto* Blade = Pawn && ArmedGait && MainAnim
         ? Pawn->FindComponentByClass<UAMEBladeTraceComponent>() : nullptr;
+    const auto* GuardStance = Blade ? Pawn->FindComponentByClass<UAMEWeaponStanceComponent>() : nullptr;
+    const auto* Melee = GuardStance && Blade->Moveset ? UAMEMeleeComponent::Find(Pawn) : nullptr;
     float MontagePosition = 0.f;
     double PhaseStartedAt = 0.;
     bool bPhaseLoops = false;
-    const UAnimMontage* Montage = Blade && !Blade->HasStanceBlockingMontage(*MainAnim) ? Blade->GetGuardPresentation(
-        MontagePosition, PhaseStartedAt, bPhaseLoops) : nullptr;
+    // The engineer's guard clips are montages. Their DefaultSlot segment names the sequence to overlay.
+    const UAnimMontage* Montage = Melee && !GuardStance->HasBlockingMontage(*MainAnim)
+        ? Cast<UAnimMontage>(Melee->GetGuardClip(MontagePosition, PhaseStartedAt, bPhaseLoops)) : nullptr;
     const FAnimTrack* Track = Montage ? Montage->GetAnimationData(TEXT("DefaultSlot")) : nullptr;
     const FAnimSegment* Segment = Track ? Track->GetSegmentAtTime(MontagePosition) : nullptr;
     float SampleTime = 0.f;
@@ -292,10 +296,8 @@ void UAMEWeaponArmsAnimInstance::UpdateTransferPose(float DeltaSeconds)
     const bool bGaspGait = Stance && UsesGaspJog(*Stance);
     const UPawnMovementComponent* Movement = bGaspGait ? Pawn->GetMovementComponent() : nullptr;
     const UAnimInstance* MainAnim = Movement ? GetSkelMeshComponent()->GetAnimInstance() : nullptr;
-    const auto* Blade = MainAnim && Weapon->HasLocomotionIdleContext()
-        ? Pawn->FindComponentByClass<UAMEBladeTraceComponent>() : nullptr;
-    const bool bBlocksGait = MainAnim
-        && (Blade ? Blade->HasStanceBlockingMontage(*MainAnim, true) : MainAnim->IsAnyMontagePlaying());
+    const bool bBlocksGait = MainAnim && (Weapon->HasLocomotionIdleContext()
+        ? Weapon->HasBlockingMontage(*MainAnim, true) : MainAnim->IsAnyMontagePlaying());
     const bool bGaspLocomotion = Movement && Movement->IsMovingOnGround() && !Movement->IsCrouching() &&
         MainAnim && !bBlocksGait;
     const float Speed = Pawn ? Pawn->GetVelocity().Size2D() : 0.f;
@@ -451,11 +453,10 @@ void UAMEWeaponArmsAnimInstance::UpdateArmedWalk(float DeltaSeconds)
     const bool bIdleArms = LockedWalkArmBlendSpace && ArmedGait->IdleForwardArmPhase >= 0.f;
     const bool bIdleLegs = ArmedGait && ArmedGait->ArmedIdleLegWeight > 0.f && !bFullBodyStance;
     const bool bHasWalkLayers = BlendSpace || bReadyArms || bIdleArms || bIdleLegs || LocomotionStopIdleSequence;
-    const auto* Blade = bHasWalkLayers && Pawn ? Pawn->FindComponentByClass<UAMEBladeTraceComponent>() : nullptr;
-    const auto* Weapon = LocomotionStopIdleSequence && Pawn ? Pawn->FindComponentByClass<UAMEWeaponStanceComponent>() : nullptr;
-    const bool bLocomotionContext = Weapon && Weapon->HasLocomotionIdleContext();
+    const auto* Weapon = bHasWalkLayers && Pawn ? Pawn->FindComponentByClass<UAMEWeaponStanceComponent>() : nullptr;
+    const bool bLocomotionContext = LocomotionStopIdleSequence && Weapon && Weapon->HasLocomotionIdleContext();
     if (!bHasWalkLayers || !Movement || !Movement->IsMovingOnGround() || Movement->IsCrouching() || !MainAnim
-        || (Blade ? Blade->HasStanceBlockingMontage(*MainAnim, bLocomotionContext) : MainAnim->IsAnyMontagePlaying()))
+        || (Weapon ? Weapon->HasBlockingMontage(*MainAnim, bLocomotionContext) : MainAnim->IsAnyMontagePlaying()))
     {
         LocomotionIdleContextBlend = LocomotionIdleContextProgress = 0.f;
         UpdateStandingPose(DeltaSeconds, 0.f, nullptr);

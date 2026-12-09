@@ -1,7 +1,7 @@
 #include "AMEWeaponStanceComponent.h"
 
-#include "AMEBladeMotion.h"
-#include "AMEBladeTraceComponent.h"
+#include "../Core/AMEBladeMotion.h"
+#include "../Core/AMEBladeTraceComponent.h"
 #include "AMEToggleWeaponStance.h"
 #include "../Core/AMEAbilitySystemComponent.h"
 #include "AMEWeaponStanceData.h"
@@ -122,7 +122,7 @@ void UAMEWeaponStanceComponent::ServerStowForRun_Implementation()
 void UAMEWeaponStanceComponent::BeginToggle(UGameplayAbility* Ability)
 {
     ClearLocomotionIdleContext();
-    if (auto* Blade = GetOwner()->FindComponentByClass<UAMEBladeTraceComponent>()) Blade->CancelGuard();
+    if (auto* Melee = UAMEMeleeComponent::Find(GetOwner())) Melee->CancelGuard();
     GetOwner()->FlushNetDormancy();
     ToggleAbility = Ability;
     State.TransitionStart = ServerTime();
@@ -146,6 +146,11 @@ void UAMEWeaponStanceComponent::BeginPlay()
     Super::BeginPlay();
     ACharacter* Character = Cast<ACharacter>(GetOwner());
     if (!Character || !Stance) return;
+    // The equipped stance chooses the moveset the blade swings and the guard the melee component runs.
+    if (auto* Blade = Stance->CombatMoveset ? Character->FindComponentByClass<UAMEBladeTraceComponent>() : nullptr)
+        Blade->SetMoveset(Stance->CombatMoveset);
+    if (auto* Melee = UAMEMeleeComponent::Find(Character))
+        Melee->OnPresentationChanged.AddUObject(this, &ThisClass::RefreshPresentation);
     if (Character->HasAuthority() || Stance->LocomotionStopIdleSequence)
         Character->ReceiveControllerChangedDelegate.AddDynamic(this, &ThisClass::ControllerChanged);
     if (Stance->LocomotionStopIdleSequence)
@@ -190,6 +195,26 @@ bool UAMEWeaponStanceComponent::HasLocomotionIdleContext() const
         ? bLocalLocomotionIdleContext : State.bLocomotionIdleContext;
 }
 
+bool UAMEWeaponStanceComponent::AllowsGuard() const
+{
+    return Stance && AllowsSwing() && MainAnim.IsValid() && !HasBlockingMontage(*MainAnim);
+}
+
+bool UAMEWeaponStanceComponent::HasBlockingMontage(const UAnimInstance& Anim, bool bAllowFadingAttack) const
+{
+    const auto* Blade = GetOwner()->FindComponentByClass<UAMEBladeTraceComponent>();
+    const auto* Melee = UAMEMeleeComponent::Find(GetOwner());
+    const UAMEBladeMoveset* Moveset = Blade ? Blade->Moveset.Get() : nullptr;
+    // UE 5.8 Terminate clears Montage before DispatchQueuedAnimEvents removes the instance.
+    // A live instance can still be starting at zero weight, so use validity rather than weight.
+    return Anim.MontageInstances.ContainsByPredicate([&](const FAnimMontageInstance* Instance)
+    {
+        return Instance && Instance->IsValid() && !(Melee && Melee->IsReleasedLightReaction(*Instance))
+            && !(bAllowFadingAttack && Instance->IsStopped() && Moveset && Moveset->IsAttackMontage(Instance->Montage)
+                && CanBlendThroughAttackFade(Instance->Montage));
+    });
+}
+
 bool UAMEWeaponStanceComponent::CanBlendThroughAttackFade(const UAnimMontage* Montage) const
 {
     // GAS can stop the replicated montage early on proxies. Use the authority's stride there.
@@ -222,8 +247,7 @@ void UAMEWeaponStanceComponent::LocomotionUpdated(float, FVector, FVector)
     if (FVector::DotProduct(Intent, Movement->Velocity) < 5.) return;
 
     const auto* Blade = Character->FindComponentByClass<UAMEBladeTraceComponent>();
-    if (Blade ? (Blade->SwingMovement.IsValid() || Blade->HasStanceBlockingMontage(*MainAnim, true))
-        : MainAnim->IsAnyMontagePlaying())
+    if ((Blade && Blade->HoldsSwingMovement()) || HasBlockingMontage(*MainAnim, true))
         return;
 
     if (Character->HasAuthority())
@@ -481,7 +505,7 @@ void UAMEWeaponStanceComponent::RefreshPresentation()
     if (!State.bArmed || State.TransitionStart >= 0.) bLocalLocomotionIdleContext = false;
     const auto* Blade = GetOwner()->FindComponentByClass<UAMEBladeTraceComponent>();
     const bool bFullBody = MainAnim.IsValid()
-        && (Blade ? Blade->HasStanceBlockingMontage(*MainAnim) : MainAnim->IsAnyMontagePlaying());
+        && HasBlockingMontage(*MainAnim);
     const bool bTransfer = !bFullBody && State.TransitionStart >= 0.;
     const float Elapsed = bTransfer ? FMath::Max(0., ServerTime() - State.TransitionStart) : 0.f;
     UAnimMontage* Transfer = State.bArmed ? Stance->StowMontage : Stance->DrawMontage;
@@ -493,10 +517,12 @@ void UAMEWeaponStanceComponent::RefreshPresentation()
     bool bSuppressLayer = false;
     if (bFullBody)
     {
-        const UAMEEngineerMoveset* Moveset = Blade ? Blade->Moveset.Get() : nullptr;
+        const UAMEBladeMoveset* Moveset = Blade ? Blade->Moveset.Get() : nullptr;
+        const auto* Melee = UAMEMeleeComponent::Find(GetOwner());
         for (const FAnimMontageInstance* Instance : MainAnim->MontageInstances)
         {
-            if (!Instance || !Instance->Montage || (Blade && Blade->IsReleasedLightReaction(*Instance))) continue;
+            if (!Instance || !Instance->Montage || (Melee && Melee->IsReleasedLightReaction(*Instance)))
+                continue;
             const bool bSwing = Moveset && Moveset->IsAttackMontage(Instance->Montage);
             bAttack |= bSwing;
             if (!bSwing)
@@ -527,6 +553,7 @@ void UAMEWeaponStanceComponent::RefreshPresentation()
 
 void UAMEWeaponStanceComponent::EndPlay(const EEndPlayReason::Type Reason)
 {
+    if (auto* Melee = UAMEMeleeComponent::Find(GetOwner())) Melee->OnPresentationChanged.RemoveAll(this);
     if (auto* Character = Cast<ACharacter>(GetOwner()))
     {
         Character->ReceiveControllerChangedDelegate.RemoveDynamic(this, &ThisClass::ControllerChanged);

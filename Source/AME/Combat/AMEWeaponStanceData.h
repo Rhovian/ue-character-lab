@@ -5,7 +5,7 @@
 #include "AMEWeaponStanceData.generated.h"
 
 class UAnimInstance;
-class UAMEEngineerMoveset;
+class UAMEBladeMoveset;
 class UAnimMontage;
 class UAnimSequence;
 class UBlendSpace;
@@ -43,7 +43,7 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Stance") TObjectPtr<UStaticMesh> WeaponMesh;
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Stance") TSubclassOf<UAnimInstance> GripPostProcessClass;
     // Selected when the pawn spawns. Older stances use the combat component's configured moveset.
-    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Combat") TObjectPtr<UAMEEngineerMoveset> CombatMoveset;
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Combat") TObjectPtr<UAMEBladeMoveset> CombatMoveset;
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Stance") FAMEWeaponMount Left;
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Stance") FAMEWeaponMount Right;
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Stance") TObjectPtr<UAnimMontage> DrawMontage;

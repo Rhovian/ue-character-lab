@@ -23,9 +23,9 @@ For equipped walking, **Armed Walk Blend Space** selects the eight in-place `Twi
 
 ## Dagger contact
 
-Use the stationary **A11 First Opponent** in `L_Greybox` with **Prevent Defeat** enabled. Keep the same starting range, facing and camera for each comparison.
+Use the stationary **Melee Opponent** in `L_Greybox`. Nobody can be defeated while combat is being tuned. Keep the same starting range, facing and camera for each comparison.
 
-Open `/Game/AME/Engineer/Data/DA_EngineerMoveset` and expand **Dagger Impact**. Hitstop holds the two characters’ animation clocks on confirmed clean dagger contact. Knockback moves the grounded target away through Character Movement. The requested distance is the open-floor distance. Collision and floor support determine the actual travel. Standing and moving heavies share the heavy settings.
+Open the project's contact rules, `/Game/AME/Core/Combat/DA_ContactRules`, and expand **Light** and **Heavy**. Hitstop holds the two characters’ animation clocks on every confirmed melee contact. Knockback moves the grounded target away through Character Movement. The requested distance is the open-floor distance. Collision and floor support determine the actual travel. Standing and moving heavies share the heavy settings.
 
 | Move | Hitstop | Open-floor peak travel | Heading from strike | Travel time |
 | --- | ---: | ---: | ---: | ---: |
@@ -48,35 +48,37 @@ The first two distances leave room for the follow-up. The finisher scales the au
 
 For an authored weapon montage, set **Blade Start** and **Blade End** in its **AME Blade Motion** metadata to sockets on the striking weapon. Light two uses the left dagger. To diagnose a missed follow-up, check whether the montage played, then compare that dagger’s path with the target capsule during its blade notify.
 
-In **Directional Hit Reactions**, the pack’s `Hit_R` travels left, `Hit_L` travels right, `Hit_B` travels forward and `Hit_F` travels backward. The named StaggerBack override supplies `Large_Hit` for backward recoil. Try Light 1 from the front and rear, then from both sides. Check that each clip and the grounded capsule travel in the same direction relative to the defender at impact. From behind, the target should travel forward. From each flank, it should travel away from that flank. [Melee moveset authoring](melee-movesets.md)
+In **Directional** on the opponent’s hit reaction set, the pack’s `Hit_R` travels left, `Hit_L` travels right, `Hit_B` travels forward and `Hit_F` travels backward. The **Named** StaggerBack entry supplies `Large_Hit` for backward recoil. Try Light 1 from the front and rear, then from both sides. Check that each clip and the grounded capsule travel in the same direction relative to the defender at impact. From behind, the target should travel forward. From each flank, it should travel away from that flank. [Melee moveset authoring](melee-movesets.md)
 
 ## Sound and camera
 
-In `DA_EngineerMoveset`, **Dagger Impact** holds the light and heavy contact sounds and their camera shake strengths. **Dagger Audio** holds the swing, guard and deflect sounds. The five mono cues live in `/Game/AME/Combat/Audio` and use the project's spatial attenuation. The contact cues combine the project's GASP combat foley with a short synthetic blade accent.
+`DA_ContactRules` holds the feel of every melee contact in the project: **Light** and **Heavy** for a clean contact and **Outcomes** for how a blocked or deflected contact departs from it. `/Game/AME/Combat/Data/DA_DaggerContact` holds only the dagger's sounds and its contact effect. The same rules play whoever swings and whoever is struck, so the engineer hears and feels the opponent's hits too. See [Shared melee core](../core/melee-core.md). The mono cues live in `/Game/AME/Combat/Audio` and use the project's spatial attenuation. The contact cues combine the project's GASP combat foley with a short synthetic blade accent.
 
 | Event | What to listen and look for |
 | --- | --- |
 | Miss | A quiet blade swish when the live window opens. The view stays steady. |
 | Light hit | Swish, a short dry contact at the blade hit point, and a small kick on the attacker's camera. Each connected combo step gets one contact. |
 | Standing or moving heavy | A fuller, lower contact and a stronger camera kick. A confirmed heavy counter uses the same response. |
-| Engineer blocks or deflects | A muted clack for a block. A brighter metal ring for a timed deflect. Enable **Engage Players** on the greybox opponent when testing defense. |
+| A swing is blocked | A steel clang in place of the contact sound, lower and longer for a heavy. The dagger's **Outcome Sounds** hold the two sounds. In the contact rules, the **Blocked** outcome's **Feedback Scale** sets the share of the clean hit's camera kick, contact effect and rumble, initially 0.8. Its **Knockback Scale** sets the share of its knockback, initially 0.5, and **Hitstop Scale** starts at 1. Enable **Guard Everything** on the greybox opponent to test the engineer's swings, or hold guard against its combo. |
+| A swing is deflected | The brighter ring, with the **Deflected** outcome's feedback at 1.3 and no knockback. |
+| Engineer blocks or deflects | A muted clack for a block. A brighter metal ring for a timed deflect. Press **[** during play to have the greybox opponent attack when testing defense. |
 
-The starting shake strengths are **0.65** for lights and **1.2** for heavies, with a 0.14 s decay. Set either move's strength to zero to mute its kick. For a quick comparison during PIE, enter `ame.DaggerImpact.CameraShakeScale 0` in the console and restore it with `ame.DaggerImpact.CameraShakeScale 1`. The setting applies to the local view. Audio, hitstop, and knockback have independent controls. Clear an individual sound field to silence that cue.
+The starting shake strengths are **0.65** for lights and **1.2** for heavies, with a 0.14 s decay. Set either move's strength to zero to mute its kick. For a quick comparison during PIE, enter `ame.Contact.CameraShakeScale 0` in the console and restore it with `ame.Contact.CameraShakeScale 1`. The setting applies to the local view. Audio, hitstop, and knockback have independent controls. Clear an individual sound field to silence that cue.
 
 AME plays impact presentation after gameplay confirms the outcome. ACF's collision manager also attempts its generic effects lookup and can log a missing effects dispatcher in the greybox. Keep these cues on the AME outcome path if a dispatcher is added later.
 
 ## Contact effect and rumble
 
-`NS_DaggerContact` is an editable Niagara system in `/Game/AME/Combat/FX`. A clean blade hit spawns one short fan of seven sprites at the confirmed hit point, facing the surface normal. **Dagger Impact** on the moveset holds the system reference and its light and heavy scale. Light uses 0.8 scale and heavy uses 1.2. The sprite lifetimes range from 85 to 150 ms. Its project material, `M_DaggerContact`, compensates for camera exposure to keep the small flecks visible under the greybox sun. The camera, sound, hitstop and shove are tuned separately.
+`NS_DaggerContact` is an editable Niagara system in `/Game/AME/Combat/FX`. A clean blade hit spawns one short fan of seven sprites at the confirmed hit point, facing the surface normal. The dagger asset holds the system reference; the contact rules hold its light and heavy scale. Light uses 0.8 scale and heavy uses 1.2. The sprite lifetimes range from 85 to 150 ms. Its project material, `M_DaggerContact`, compensates for camera exposure to keep the small flecks visible under the greybox sun. The camera, sound, hitstop and shove are tuned separately.
 
-**Dagger Rumble** on the same moveset controls a 65 ms pulse on the local player's controller. A light hit starts at 0.18 intensity and a heavy at 0.32. A block uses 0.12 and a timed deflect uses 0.24. The player's force-feedback setting applies. Those are provisional levels for a physical controller playtest.
+**Rumble Intensity** in the contact rules controls a 65 ms pulse on the local player's controller, for the attacker and the defender alike. A light contact starts at 0.18 intensity and a heavy at 0.32. A block scales that by 0.8 and a timed deflect by 1.3. The player's force-feedback setting applies. Those are provisional levels for a physical controller playtest.
 
 **Manual review circuit**
 
 1. Start in stationary practice. Swing once out of range, then connect with a single light. Look for the contact accent at the blade. An empty swing gives you the swish alone.
 2. Chain the three lights, then compare the standing and forward jogging heavies. Watch for an accent that hangs over the following strike, shake that loses the target, or a shove that puts the next strike out of reach.
-3. In the PIE console, set `ame.DaggerImpact.VFXScale 0` to isolate the sound and camera. Set `ame.DaggerImpact.CameraShakeScale 0` or `ame.DaggerImpact.ForceFeedbackScale 0` to isolate individual layers. These settings default to `1`. Restore each after comparison.
-4. With a controller, compare a light to a heavy. For defense, enable **Engage Players** on the placed opponent before starting PIE. Hold guard for the block, then time a fresh guard press for a deflect. Compare the two pulses against their sounds. Turn **Engage Players** off again for stationary practice.
+3. In the PIE console, set `ame.Contact.VFXScale 0` to isolate the sound and camera. Set `ame.Contact.CameraShakeScale 0` or `ame.Contact.ForceFeedbackScale 0` to isolate individual layers. These settings default to `1`. Restore each after comparison.
+4. With a controller, compare a light to a heavy. For defense, press **[** during play so the opponent attacks. Hold guard for the block, then time a fresh guard press for a deflect. Compare the two pulses against their sounds. Turn **Engage Players** off again for stationary practice.
 
 ## Questions for later passes
 

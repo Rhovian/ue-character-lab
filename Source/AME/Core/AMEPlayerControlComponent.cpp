@@ -87,7 +87,7 @@ void UAMEPlayerControlComponent::ServerDroneCommand_Implementation(EAMEDroneComm
         GetWorld()->LineTraceSingleByChannel(Hit, Origin, End, ECC_Visibility, Query);
         const FVector Candidate = Hit.bBlockingHit ? Hit.ImpactPoint : End;
         // UE 5.8 Math/Vector.h GetClampedToMaxSize performs the sphere projection.
-        // Leave 1 cm inside A20's bound to avoid roundoff rejecting a projected boundary point.
+        // Leave 1 cm inside the drone's bound to avoid roundoff rejecting a projected boundary point.
         const FVector Destination = DroneOrigin + (Candidate - DroneOrigin).GetClampedToMaxSize(
             FMath::Max(0.f, Range - 1.f));
         Bridge->RequestReposition(PC, Destination);

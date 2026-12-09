@@ -3,7 +3,7 @@
 Status: integration `78c9437` builds green per lead; its regenerated stub includes AME. **M1 is not accepted.**
 Asset authoring, input-device test, damage/defeat test, replication and operator playtest remain pending.
 Original dispatch base: `745d3fc`; target `mechanic-girl-stand-in`. Non-animation slot branch:
-`editor/a10/m1-assets`, based on `78c9437`. Run `scripts/editor-py scripts/m1/a10_assets.py` (lead only);
+`editor/a10/m1-assets`, based on `78c9437`. Run `scripts/editor-py scripts/unreal/combat_assets.py` (lead only);
 see [the full script/API audit and one manual socket step](m1-assets-audit.md). Montages stay deferred. After the lead reported the missing visual in session 2c6812e, rerun with
 `--engineer-only` to set the inherited VisualOverride slot to BP_MechanicGirl; only the engineer Blueprint saves.
 
@@ -85,9 +85,9 @@ Reserve these exact paths before the lead authors them; names below are requests
 | `/Game/AME/Engineer/BP_Engineer_CMC` | Child of `/Game/Blueprints/SandboxCharacter_CMC`, original ABP and visual copy preserved |
 | `/Game/AME/Engineer/Meshes/SKM_Engineer_Gameplay` | Copy of UEFN mannequin skeletal mesh; add mesh-only blade sockets without changing the shared skeleton |
 | `/Game/AME/Engineer/Data/DA_EngineerMoveset` | Native moveset data asset |
-| `/Game/AME/Combat/Animation/AM_Engineer_Light_M1` | UEFN-compatible light montage on DefaultSlot |
-| `/Game/AME/Combat/Animation/AM_Engineer_Heavy_M1` | UEFN-compatible heavy montage on DefaultSlot |
-| `/Game/AME/Combat/Fixtures/BP_TrainingTarget_M1` | Passive fixture with shared Core ASC/health, no A11 pawn/AI |
+| `/Game/AME/Combat/Animation/AM_Engineer_Light` | UEFN-compatible light montage on DefaultSlot |
+| `/Game/AME/Combat/Animation/AM_Engineer_Heavy` | UEFN-compatible heavy montage on DefaultSlot |
+| `/Game/AME/Combat/Fixtures/BP_TrainingTarget` | Passive fixture with shared Core ASC/health, no A11 pawn/AI |
 | `/Game/AME/Engineer/Input/IA_EngineerLight` | Digital action, triggered once per press |
 | `/Game/AME/Engineer/Input/IA_EngineerHeavy` | Digital action, triggered once per press |
 | `/Game/AME/Engineer/Input/IMC_EngineerCombat` | Separate context; input routing owned by Core |
@@ -135,8 +135,8 @@ Exact M1 notify authoring requests (seconds, montage-local time, unit playback r
 
 | Reserved montage | Notify class / track | Begin | End (duration) | Initial montage length / recovery tail |
 | --- | --- | --- | --- | --- |
-| `/Game/AME/Combat/Animation/AM_Engineer_Light_M1` | `/Script/AME.AMEBladeWindowNotifyState` / `BladeLive` | 0.15 | 0.27 (0.12) | 0.57 / 0.30 |
-| `/Game/AME/Combat/Animation/AM_Engineer_Heavy_M1` | `/Script/AME.AMEBladeWindowNotifyState` / `BladeLive` | 0.30 | 0.48 (0.18) | 0.98 / 0.50 |
+| `/Game/AME/Combat/Animation/AM_Engineer_Light` | `/Script/AME.AMEBladeWindowNotifyState` / `BladeLive` | 0.15 | 0.27 (0.12) | 0.57 / 0.30 |
+| `/Game/AME/Combat/Animation/AM_Engineer_Heavy` | `/Script/AME.AMEBladeWindowNotifyState` / `BladeLive` | 0.30 | 0.48 (0.18) | 0.98 / 0.50 |
 
 Use Montage Tick Type **Queued**, Notify Filter Type **No Filtering**,
 Can Be Filtered Via Request **false**, Trigger On Dedicated Server **true**, Trigger On Follower **false**.

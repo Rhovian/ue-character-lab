@@ -6,7 +6,7 @@ then Core, then A20. The worker has not run this script in Unreal. Offline doubl
 From the lead editor checkout, with this script available and the integration build loaded:
 
 ```sh
-scripts/editor-py scripts/m1/core_assets.py
+scripts/editor-py scripts/unreal/core_assets.py
 ```
 
 Stop PIE; checkpoint dirty maps/unrelated assets; verify the existing LFS backup and disable editor source

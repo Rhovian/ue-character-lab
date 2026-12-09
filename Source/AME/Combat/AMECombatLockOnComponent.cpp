@@ -1,6 +1,6 @@
 #include "AMECombatLockOnComponent.h"
 
-#include "AMEBladeTraceComponent.h"
+#include "../Core/AMEBladeTraceComponent.h"
 #include "../Core/AMEAbilitySystemComponent.h"
 #include "../Core/AMEGameplayLibrary.h"
 #include "Animation/AnimMontage.h"
@@ -26,8 +26,8 @@ namespace
     bool IsLiveHostile(const UAMEAbilitySystemComponent& Source, const APawn* Target)
     {
         const auto* TargetASC = UAMEAbilitySystemComponent::Find(Target);
-        return TargetASC && !Target->IsHidden() && TargetASC != &Source && TargetASC->GetAvatarActor() == Target
-            && TargetASC->TeamId != Source.TeamId && TargetASC->GetVitals() && !TargetASC->IsDefeated();
+        return TargetASC && !Target->IsHidden() && TargetASC->GetAvatarActor() == Target
+            && Source.IsLiveEnemy(TargetASC);
     }
 
     bool IsInAcquisitionCone(const APlayerController& Player, const APawn& Pawn, const APawn& Target, float Range)
@@ -264,8 +264,9 @@ void UAMECombatLockOnComponent::TickComponent(float DeltaTime, ELevelTick TickTy
 
     auto* Movement = Character->GetCharacterMovement();
     const auto* Blade = Character->FindComponentByClass<UAMEBladeTraceComponent>();
-    const bool bOutgoingSwing = Blade && Blade->SwingAbility;
-    if (!Movement->IsMovingOnGround() || (Blade && (Blade->HitReaction.StartedAt >= 0. || Blade->RecoveryAttacker.IsValid()))
+    const auto* Melee = UAMEMeleeComponent::Find(Character);
+    const bool bOutgoingSwing = Blade && Blade->IsSwinging();
+    if (!Movement->IsMovingOnGround() || (Melee && (Melee->IsReacting() || Melee->IsRecoveringFacing()))
         || (!bOutgoingSwing && (Character->IsPlayingRootMotion() || Movement->HasRootMotionSources())))
     {
         RestoreMovementRotation();
@@ -288,8 +289,8 @@ void UAMECombatLockOnComponent::TurnLockedBody(float DeltaSeconds, FVector, FVec
     const auto* Target = Movement ? GetLiveLockedTarget() : nullptr;
     if (!Target || !Movement->IsMovingOnGround() || DeltaSeconds <= 0.f) return;
     auto* Character = Movement->GetCharacterOwner();
-    const auto* Blade = Character->FindComponentByClass<UAMEBladeTraceComponent>();
-    if (Blade && (Blade->HitReaction.StartedAt >= 0. || Blade->RecoveryAttacker.IsValid())) return;
+    const auto* Melee = UAMEMeleeComponent::Find(Character);
+    if (Melee && (Melee->IsReacting() || Melee->IsRecoveringFacing())) return;
     const FVector Line = (Target->GetActorLocation() - Character->GetActorLocation()).GetSafeNormal2D();
     if (Line.IsNearlyZero()) return;
 
@@ -323,8 +324,9 @@ FTransform UAMECombatLockOnComponent::ConvertLockedRootMotion(
     const FVector DefenderBack = -Target->GetActorForwardVector().GetSafeNormal2D();
     if (FVector::DotProduct(Line, Forward) < FrontalDot || FVector::DotProduct(Line, DefenderBack) < FrontalDot)
         return LockedMotion;
+    FVector ComboLine;
     if (Character->GetLocalRole() != ROLE_SimulatedProxy
-        && (Blade->ComboLockTarget.Get() != Target || FVector::DotProduct(Line, Blade->ComboLockDirection) < FrontalDot))
+        && (Blade->GetComboLock(ComboLine) != Target || FVector::DotProduct(Line, ComboLine) < FrontalDot))
         return LockedMotion;
 
     const FVector Travel = Motion.GetTranslation();

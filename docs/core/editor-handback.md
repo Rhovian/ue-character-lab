@@ -30,15 +30,15 @@ Request these exact Core paths, all `.uasset`:
 References requiring A10's coordinated asset slot (Core does not author them):
 `/Game/AME/Engineer/BP_Engineer_CMC`, `/Game/AME/Engineer/Input/IA_EngineerLight`,
 `/Game/AME/Engineer/Input/IA_EngineerHeavy`, `/Game/AME/Engineer/Input/IMC_EngineerCombat`, and
-`/Game/AME/Combat/Fixtures/BP_TrainingTarget_M1`. A20 supplies its drone fixture and StateTree assets.
+`/Game/AME/Combat/Fixtures/BP_TrainingTarget`. A20 supplies its drone fixture and StateTree assets.
 The lead alone owns `/Game/AME/Test/L_Greybox` and records any saved actor/external-actor paths.
 Do not write `DefaultLevel`, `PC_Sandbox`, `GM_Sandbox`, GASP or purchased assets.
 
 ## Reproducible M1 authoring slot
 
-The non-animation Core asset steps below are now implemented by `scripts/m1/core_assets.py` on
+The non-animation Core asset steps below are now implemented by `scripts/unreal/core_assets.py` on
 `editor/core/m1-assets`, based on integration `78c9437`. The lead runs
-`scripts/editor-py scripts/m1/core_assets.py` after A10's slot and before A20's slot. See
+`scripts/editor-py scripts/unreal/core_assets.py` after A10's slot and before A20's slot. See
 [m1-assets-audit.md](m1-assets-audit.md) for the regenerated stub/property audit, save whitelist, prerequisites
 and remaining runtime registration hookup. No worker has executed the editor script.
 

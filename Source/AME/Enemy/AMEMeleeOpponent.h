@@ -2,79 +2,36 @@
 
 #include "AbilitySystemInterface.h"
 #include "GameFramework/Character.h"
-#include "../Core/AMEMeleeRecoil.h"
+#include "../Core/AMECombatControls.h"
 #include "AMEMeleeOpponent.generated.h"
 
 class UAMEAbilitySystemComponent;
-class UAnimMontage;
+class UAMEBladeTraceComponent;
+class UAMEMeleeComponent;
 class UAnimSequence;
+class UAnimSequenceBase;
+class UGameplayAbility;
 class UStateTreeComponent;
+struct FAMEMeleeContact;
 struct FAMEOpponentTask;
-struct FOnAttributeChangeData;
 
+// The base pose under the opponent's montages. Attacks, hit reactions and guard phases come from the shared
+// blade and melee components.
 UENUM()
 enum class EAMEOpponentPose : uint8
 {
     Idle,
     Walk,
-    Attack,
-    Hit,
-    Defeated,
-    Deflected
+    Defeated
 };
 
-USTRUCT()
-struct FAMEOpponentLightStep
-{
-    GENERATED_BODY()
+// The practice switches, placed on an opponent and switchable for every opponent during play.
+enum class EAMEOpponentDrill : uint8 { Engage, Guard, Count };
 
-    UPROPERTY(EditAnywhere, Category="Light Swing")
-    TObjectPtr<UAnimSequence> Animation;
-
-    UPROPERTY(EditAnywhere, Category="Light Swing", meta=(ClampMin="0", Units="s"))
-    float ContactTime = 0.f;
-
-    // A positive source-clip position joins the next swing. Zero plays the full clip.
-    UPROPERTY(EditAnywhere, Category="Light Swing", meta=(ClampMin="0", Units="s"))
-    float JoinTime = 0.f;
-
-    // Retained for already-authored combo assets.
-    UPROPERTY()
-    FVector LocalSwingDirection = FVector::ZeroVector;
-};
-
-USTRUCT()
-struct FAMEOpponentDirectionalReactions
-{
-    GENERATED_BODY()
-
-    UPROPERTY(EditAnywhere, Category="Hit Reaction")
-    TMap<EAMEMeleeRecoil, TObjectPtr<UAnimSequence>> Clips;
-};
-
-USTRUCT()
-struct FAMEOpponentPresentation
-{
-    GENERATED_BODY()
-
-    UPROPERTY()
-    EAMEOpponentPose Pose = EAMEOpponentPose::Idle;
-
-    UPROPERTY()
-    uint8 Revision = 0;
-
-    UPROPERTY()
-    int32 Step = 0;
-
-    UPROPERTY()
-    TObjectPtr<UAnimSequence> HitReaction;
-
-    UPROPERTY()
-    double StartedAt = 0.;
-};
-
+// An AI on the same combat components as the engineer. It decides where to walk, when to press attack and when
+// to hold guard, and owns nothing of how a swing, a contact, a guard or a hit reaction works.
 UCLASS()
-class AME_API AAMEMeleeOpponent : public ACharacter, public IAbilitySystemInterface
+class AME_API AAMEMeleeOpponent : public ACharacter, public IAbilitySystemInterface, public IAMECombatControls
 {
     GENERATED_BODY()
 
@@ -82,6 +39,8 @@ public:
     AAMEMeleeOpponent();
     virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+    virtual bool InterruptForReaction() override;
+    static void SwitchDrill(UWorld* World, EAMEOpponentDrill Switch, const TArray<FString>& Args);
 
 protected:
     virtual void BeginPlay() override;
@@ -93,8 +52,20 @@ private:
     UPROPERTY(VisibleAnywhere, Category="Enemy")
     TObjectPtr<UAMEAbilitySystemComponent> AbilitySystem;
 
+    // The shared melee core. This opponent's hit reactions are set on it.
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Enemy", meta=(AllowPrivateAccess="true"))
+    TObjectPtr<UAMEMeleeComponent> Melee;
+
+    // The shared attack driver. Its moveset gives this opponent's attacks, guard and weapon.
+    UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Enemy", meta=(AllowPrivateAccess="true"))
+    TObjectPtr<UAMEBladeTraceComponent> Blade;
+
     UPROPERTY(VisibleAnywhere, Category="Enemy")
     TObjectPtr<UStateTreeComponent> Behavior;
+
+    // The ability an attack press activates, as the player's light input does.
+    UPROPERTY(EditDefaultsOnly, Category="Enemy|Exchange")
+    TSubclassOf<UGameplayAbility> LightAbility;
 
     UPROPERTY(EditDefaultsOnly, Category="Enemy|Animation")
     TObjectPtr<UAnimSequence> IdleAnimation;
@@ -103,82 +74,58 @@ private:
     TObjectPtr<UAnimSequence> WalkAnimation;
 
     UPROPERTY(EditDefaultsOnly, Category="Enemy|Animation")
-    TObjectPtr<UAnimSequence> AttackAnimation;
-
-    UPROPERTY(EditDefaultsOnly, Category="Enemy|Animation")
-    TObjectPtr<UAnimSequence> HitAnimation;
-
-    UPROPERTY(EditDefaultsOnly, Category="Enemy|Animation")
-    TMap<EAMEMeleeRecoil, TObjectPtr<UAnimSequence>> DirectionalHitReactions;
-
-    // Sparse directional overrides by response name, such as a stronger backward recoil.
-    UPROPERTY(EditDefaultsOnly, Category="Enemy|Animation")
-    TMap<FName, FAMEOpponentDirectionalReactions> DirectionalHitReactionOverrides;
-
-    // Legacy reaction names for hits without directional recoil.
-    UPROPERTY(EditDefaultsOnly, Category="Enemy|Animation")
-    TMap<FName, TObjectPtr<UAnimSequence>> HitReactionsByName;
-
-    // Legacy damage contexts can still carry the source montage.
-    UPROPERTY(EditDefaultsOnly, Category="Enemy|Animation")
-    TMap<TObjectPtr<UAnimMontage>, TObjectPtr<UAnimSequence>> HitReactionsByMontage;
-
-    UPROPERTY(EditDefaultsOnly, Category="Enemy|Animation")
     TObjectPtr<UAnimSequence> DefeatAnimation;
 
-    UPROPERTY(EditDefaultsOnly, Category="Enemy|Animation")
-    TObjectPtr<UAnimSequence> DeflectAnimation;
+    // Looping poses settle in over this long from whatever pose is on screen.
+    UPROPERTY(EditDefaultsOnly, Category="Enemy|Animation", meta=(ClampMin="0", ClampMax="1", Units="s"))
+    float PoseBlendSeconds = .2f;
 
-    // Disable on a placed opponent to practice hits against a stationary target.
-    UPROPERTY(EditInstanceOnly, Category="Enemy|Exchange")
+    // Guard phases and the defeat take over this quickly.
+    UPROPERTY(EditDefaultsOnly, Category="Enemy|Animation", meta=(ClampMin="0", ClampMax="1", Units="s"))
+    float ActionBlendSeconds = .07f;
+
+    // The starting practice switches. During play, [ and ] or the AME.Opponent.Engage and Guard console
+    // commands switch them for every opponent, and the choice lasts until the editor closes.
+    // Off leaves a stationary target to practice hits against.
+    UPROPERTY(EditAnywhere, Category="Enemy|Exchange")
     bool bEngagePlayers = true;
 
-    UPROPERTY(EditInstanceOnly, Category="Enemy|Exchange")
-    bool bPreventDefeat = false;
+    // Holds guard except while swinging, reacting or opened to a counter. Guarded hits deal chip only.
+    UPROPERTY(EditAnywhere, Category="Enemy|Exchange")
+    bool bGuardEverything = false;
 
     UPROPERTY(EditDefaultsOnly, Category="Enemy|Exchange", meta=(ClampMin="1", Units="cm"))
     float AcquisitionRadius = 650.f;
 
+    // It starts its chain once this close. The blade's own reach decides what connects.
     UPROPERTY(EditDefaultsOnly, Category="Enemy|Exchange", meta=(ClampMin="1", Units="cm"))
     float ApproachDistance = 90.f;
 
-    UPROPERTY(EditDefaultsOnly, Category="Enemy|Exchange", meta=(ClampMin="1", Units="cm"))
-    float StrikeDistance = 100.f;
-
-    UPROPERTY(EditDefaultsOnly, Category="Enemy|Exchange", meta=(ClampMin="0.01", Units="s"))
-    float StrikeTime = 0.76f;
-
-    UPROPERTY(EditDefaultsOnly, Category="Enemy|Exchange")
-    TArray<FAMEOpponentLightStep> LightCombo;
-
+    // How long it waits after a chain before it attacks again.
     UPROPERTY(EditDefaultsOnly, Category="Enemy|Exchange", meta=(ClampMin="0.1", Units="s"))
     float RecoveryTime = 1.25f;
 
-    UPROPERTY(EditDefaultsOnly, Category="Enemy|Exchange", meta=(ClampMin="1"))
-    float Damage = 15.f;
+    UPROPERTY(ReplicatedUsing=RefreshAnimation)
+    EAMEOpponentPose Pose = EAMEOpponentPose::Idle;
 
-    UPROPERTY(ReplicatedUsing=OnRep_Presentation)
-    FAMEOpponentPresentation Presentation;
-
-    TWeakObjectPtr<APawn> Target;
-    TWeakObjectPtr<AActor> RecoveryAttacker;
-    double ImpactAt = 0.;
-    double AnimationEndsAt = 0.;
     double ReadyAt = 0.;
-    double HitTurnStartsAt = 0.;
-    bool bAwaitingKnockbackTravel = false;
-    bool bTurnOnImpact = false;
+    // The clip on screen and the start it was played for, so a refresh never restarts it.
+    TWeakObjectPtr<const UAnimSequenceBase> ShownClip;
+    double ShownStartedAt = 0.;
 
     bool Approach(double Now);
-    bool BeginAttack(double Now, int32 Step = 0);
-    bool AdvanceAttack(double Now);
+    bool BeginAttack(double Now);
+    bool AdvanceAttack(double Now, float DeltaSeconds);
     bool Recover(double Now);
     APawn* FindTarget(float Radius) const;
     bool IsLiveTarget(const APawn* Pawn) const;
     void StopApproach();
-    void HealthChanged(const FOnAttributeChangeData& Data);
-    bool IsInBulkKnockbackTravel();
-    void TurnDuringHitRecovery(double Now, float DeltaSeconds);
-    void Show(EAMEOpponentPose Pose, int32 Step = 0, UAnimSequence* HitReaction = nullptr);
-    UFUNCTION() void OnRep_Presentation();
+    bool IsOpened() const;
+    bool IsDrill(EAMEOpponentDrill Switch) const;
+    void ShowDrill() const;
+    void HoldGuard();
+    void Struck(const FAMEMeleeContact& Contact);
+    UFUNCTION() void Defeated(AActor* Avatar);
+    void Show(EAMEOpponentPose InPose);
+    UFUNCTION() void RefreshAnimation();
 };
