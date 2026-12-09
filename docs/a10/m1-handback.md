@@ -1,14 +1,17 @@
 # A10 #12 M1 implementation and editor queue
 
-Status: offline implementation bound to Core #17, merged at `9212b89`. **M1 is not accepted.** No Unreal build,
-asset authoring, input-device test, damage/defeat test, replication session or operator playtest has run.
-Dispatch base: `745d3fc`, branch `pkg/a10/12-engineer-combat`; target `mechanic-girl-stand-in`.
+Status: integration `78c9437` builds green per lead; its regenerated stub includes AME. **M1 is not accepted.**
+Asset authoring, input-device test, damage/defeat test, replication and operator playtest remain pending.
+Original dispatch base: `745d3fc`; target `mechanic-girl-stand-in`. Non-animation slot branch:
+`editor/a10/m1-assets`, based on `78c9437`. Run `scripts/editor-py scripts/unreal/combat_assets.py` (lead only);
+see [the full script/API audit and one manual socket step](m1-assets-audit.md). Montages stay deferred. After the lead reported the missing visual in session 2c6812e, rerun with
+`--engineer-only` to set the inherited VisualOverride slot to BP_MechanicGirl; only the engineer Blueprint saves.
 
 ## Source behavior
 
 `Source/AME/Combat` adds `UAMEEngineerLightAttack` and `UAMEEngineerHeavyAttack`. Both use the same
-server-only GAS path, `InstancedPerActor`, and the ASC's montage task. The owning client may request
-activation; server termination policy prevents client-side cancellation of attack commitment. Authority
+server-initiated GAS path, `InstancedPerActor`, and the ASC's montage task. The owning client plays
+the server-approved montage for CMC movement prediction. Authority owns costs, hits and termination and
 revalidates setup and `CanAttack`. A single blade component serializes light/heavy until completion or
 interruption. Each activation commits GAS costs/cooldowns, if configured, before starting playback.
 
@@ -16,10 +19,11 @@ interruption. Each activation commits GAS costs/cooldowns, if configured, before
 chip fraction (default 0.05). Startup, blade-live interval and recovery are authored on the montage:
 `UAMEBladeWindowNotifyState` (editor name **AME Blade Live Window**) starts/stops the ACF trace through
 `NotifyBegin` / `NotifyEnd`. Montage tail after that state is recovery until GAS completion. There are no
-startup/active/minimum-recovery fields, sampled timing helper, component tick or two-bool window state machine.
-M1 accepts one linear, unit-rate `DefaultSlot` montage with root motion disabled. Bounded movement/warping
-needs a later implementation and runtime evidence before enabling root motion. There are no chains,
-buffering, defense, openings, dodge, lock-on or finisher rules in this milestone.
+startup/active/minimum-recovery fields or sampled timing helper.
+CMC applies authored translation and rotation from the linear `DefaultSlot` montage at full translation scale.
+The swing holds locomotion and facing through blend-out and also supports legacy in-place clips. The original handback covered single swings. The standing/walking three-hit light combo and its input
+buffer are documented in the [gameplay review](animation-iteration.md#gameplay-review). The operator brought single-target
+lock-on forward for the first exchange. See [the lock-on playtest](#lock-on-playtest).
 
 `UAMEBladeTraceComponent` reuses ACF 4.6 blade sweeps and its per-trace per-swing ignore list. It disables
 ACF auto-damage even when inherited Blueprint defaults request it, and forwards authority-observed live
@@ -39,7 +43,7 @@ sweep; it cannot reconstruct unsampled intermediate blade poses. No project catc
 The hidden mesh must always refresh bones and disable update-rate optimization. CMC, GASP assets and ABP
 remain intact; GAS task completion restores montage/root-motion state.
 
-## Core dependency: merged; A10 build/runtime pending
+## Core dependency: merged and integration built; asset/runtime work pending
 
 A10 uses `Core/AMEGameplayLibrary.h` from Core #17, merged at `9212b89` (implementation initially
 `eab5eff`; `c19cb91` was the earlier documentation-only API clarification):
@@ -68,9 +72,8 @@ Core emits `OnDefeated` once on authority; observers verify replicated attribute
 
 Core owns controller/input routing and the game mode's `UACMCollisionsMasterComponent`. It references A10's
 Engineer/Input assets below. Core's final contract includes public module dependencies `GameplayAbilities`,
-`GameplayTags`, `GameplayTasks`, `CollisionsManager`. The A10 branch intentionally excludes Core: the
-lead reports Core #17 merged at `9212b89` and built green on its own. Build A10 on that integration base;
-the A10 build is still pending. Do not merge Core commits into this PR branch.
+`GameplayTags`, `GameplayTasks`, `CollisionsManager`. Core #17 merged at `9212b89`; the lead reports combined Core/A10/A20 integration `78c9437` built green.
+The current editor-slot branch is based on that integration. Runtime/operator checks are still pending.
 Opening tags are `State.Combat.Opening.HeavyPunish` / `State.Combat.Opening.LightPunish`; M2 use is deferred.
 
 ## Asset reservations requested (no binaries authored)
@@ -82,9 +85,9 @@ Reserve these exact paths before the lead authors them; names below are requests
 | `/Game/AME/Engineer/BP_Engineer_CMC` | Child of `/Game/Blueprints/SandboxCharacter_CMC`, original ABP and visual copy preserved |
 | `/Game/AME/Engineer/Meshes/SKM_Engineer_Gameplay` | Copy of UEFN mannequin skeletal mesh; add mesh-only blade sockets without changing the shared skeleton |
 | `/Game/AME/Engineer/Data/DA_EngineerMoveset` | Native moveset data asset |
-| `/Game/AME/Combat/Animation/AM_Engineer_Light_M1` | In-place UEFN-compatible light montage on DefaultSlot |
-| `/Game/AME/Combat/Animation/AM_Engineer_Heavy_M1` | In-place UEFN-compatible heavy montage on DefaultSlot |
-| `/Game/AME/Combat/Fixtures/BP_TrainingTarget_M1` | Passive fixture with shared Core ASC/health, no A11 pawn/AI |
+| `/Game/AME/Combat/Animation/AM_Engineer_Light` | UEFN-compatible light montage on DefaultSlot |
+| `/Game/AME/Combat/Animation/AM_Engineer_Heavy` | UEFN-compatible heavy montage on DefaultSlot |
+| `/Game/AME/Combat/Fixtures/BP_TrainingTarget` | Passive fixture with shared Core ASC/health, no A11 pawn/AI |
 | `/Game/AME/Engineer/Input/IA_EngineerLight` | Digital action, triggered once per press |
 | `/Game/AME/Engineer/Input/IA_EngineerHeavy` | Digital action, triggered once per press |
 | `/Game/AME/Engineer/Input/IMC_EngineerCombat` | Separate context; input routing owned by Core |
@@ -95,14 +98,15 @@ an additional exact external-actor reservation and lead-owned level save. Preser
 If suitable attack sequences require retargeting/duplication, reserve their exact new paths before saving;
 none were identified by an offline filename search. Do not use the spike jump loop as proof of melee feel.
 
-## Lead queue A10-M1-01: build and author fixtures
+## Lead queue A10-M1-01: author non-animation assets, then defer montages
 
-Prerequisites: Core #17 integration `9212b89` and its recorded green Core-only build; frozen A10 SHA
+Prerequisites: green combined integration `78c9437` and regenerated AME stub; frozen editor-slot script SHA
 and asset reservations recorded; eligible cross-family review; exclusive editor slot
 and lead-verified LFS backup. Use the editor-session branch/handback procedure. Only the lead performs these steps.
 
-1. Fully restart/build via the README procedure, record SHA and complete build output. Stop on failure;
-   confirm AME loads before dependent asset work. Do not use hot reload/Live Coding.
+1. The lead has built integration `78c9437` green. Confirm AME loads and run the non-animation script first,
+   using [the audit/run handback](m1-assets-audit.md). Steps 2/3/5/6 below describe its target configuration;
+   only mesh-only socket creation remains manual. Skip step 4 until the operator supplies animations.
 2. Create the reserved child, duplicate the hidden UEFN mesh, and add mesh-only `dagger_base`/`dagger_tip`
    sockets on the right-hand bone. Begin with a 25 cm blade span along the hand's actual held-blade axis;
    inspect the transform visually. Keep the original UEFN skeleton and GASP ABP. Select the copied hidden
@@ -112,10 +116,11 @@ and lead-verified LFS backup. Use the editor-session branch/handback procedure. 
    moveset on the blade component template, not on a placed instance (`EditDefaultsOnly`). Configure the ASC
    `StartupAbilities` with `UAMEEngineerLightAttack` and `UAMEEngineerHeavyAttack`, engineer `TeamId` 0.
    Core initializes actor info and grants on authority; `AAMEGameMode` hosts the collision master.
-   Keep Mechanic Girl as the visual copy. Do not adopt an ACF character/movement/damage handler.
-4. Author two readable, skeleton-compatible in-place montages using one `DefaultSlot`, rate scale 1, no
-   section links/loops and no root motion. Add exactly one **AME Blade Live Window** state directly to each
-   montage's notify track **BladeLive**, as specified below. Do not add ACF collision notifies or another
+   Use the inherited VisualOverride child-actor slot default BP_MechanicGirl, hiding only the master mesh. Do not adopt an ACF character/movement/damage handler.
+4. Use the two full-length, skeleton-compatible root-motion clips at segment rate 0.9 on one `DefaultSlot`,
+   montage rate scale 1, with unlinked sections and automatic blend-out starting at clip end. Keep exactly one
+   **AME Blade Live Window** state directly on each montage's notify track **BladeLive**, as specified below.
+   Do not add ACF collision notifies or another
    damage/trace path. Damage is light 20 / heavy 40; both move chip fractions are 0.05 (operator ruling).
    Startup/recovery are adjusted by moving/resizing the notify or editing montage length, never data timings.
    Ensure blend-out starts after the blade window. Existing assets need explicit notify/chip updates.
@@ -130,8 +135,8 @@ Exact M1 notify authoring requests (seconds, montage-local time, unit playback r
 
 | Reserved montage | Notify class / track | Begin | End (duration) | Initial montage length / recovery tail |
 | --- | --- | --- | --- | --- |
-| `/Game/AME/Combat/Animation/AM_Engineer_Light_M1` | `/Script/AME.AMEBladeWindowNotifyState` / `BladeLive` | 0.15 | 0.27 (0.12) | 0.57 / 0.30 |
-| `/Game/AME/Combat/Animation/AM_Engineer_Heavy_M1` | `/Script/AME.AMEBladeWindowNotifyState` / `BladeLive` | 0.30 | 0.48 (0.18) | 0.98 / 0.50 |
+| `/Game/AME/Combat/Animation/AM_Engineer_Light` | `/Script/AME.AMEBladeWindowNotifyState` / `BladeLive` | 0.15 | 0.27 (0.12) | 0.57 / 0.30 |
+| `/Game/AME/Combat/Animation/AM_Engineer_Heavy` | `/Script/AME.AMEBladeWindowNotifyState` / `BladeLive` | 0.30 | 0.48 (0.18) | 0.98 / 0.50 |
 
 Use Montage Tick Type **Queued**, Notify Filter Type **No Filtering**,
 Can Be Filtered Via Request **false**, Trigger On Dedicated Server **true**, Trigger On Follower **false**.
@@ -167,6 +172,10 @@ an observer if available; record exact process/net roles. Limit each run to two 
 
 1. With both input devices, press light/heavy separately. Observe readable startup, active and recovery;
    held input must not retrigger through recovery. Press the other attack during recovery: no overlap/queue.
+   Compare idle and held lateral input on the floor, at the target and against a blocking wall. Check capsule
+   travel, facing and visible foot contact through GAS completion, including the 0.25 s blend-out. Repeat while
+   strafing and turning the camera. Hold and release movement across completion and interruption, and verify
+   the remote owner and authority agree. Confirm both 0.9× segments and the visible-hand dagger grip.
 2. Move a target into the blade during startup, active and recovery in separate exchanges. Only the active
    window damages. Hold the blade through the same target for multiple active frames: one health decrease.
    Swing again after recovery: one more decrease. Sweep two eligible targets: each can take one hit.
@@ -202,11 +211,34 @@ Operator signs off readability, hit feel and recovery on both devices, or record
 repeats the exchange. A passing build/offline test does not accept M1. Stop PIE and remove only owned transient
 fixtures; do not save the level or discard unrelated dirty assets.
 
+## Mechanic Girl unarmed arm retarget
+
+- Operator playtest, 2026-12-02. Passed unarmed idle while orbiting the camera and unarmed locomotion while running around.
+- Lead verification. The idle correction followed the character at four headings. Its weight reached zero during walking and equipped idle and returned to full after stopping and stowing.
+- Gameplay now references the approved equipped Retargeter and blends into it during draw and out during stow.
+  See [the animation iteration guide](animation-iteration.md) for authoring, applying saved grips, and gameplay review.
+
+## Mechanic Girl locomotion baseline
+
+Operator playtest, 2026-12-05. Locomotion passed both unarmed and with daggers equipped. Use this version as the movement baseline when reviewing subsequent animation changes. The dagger stance uses 0.12 s of moving-draw follow-through per hand. See the [animation handoff workflow](animation-handoffs.md) for the comparison procedure.
+
+## Lock-on playtest
+
+Open `L_Greybox` and press **Play**. The saved **Dagger Training Target** stands three meters in front of **PlayerStart - GASP**. Stop and press Play again for a fresh 100 HP target after defeat. Its external actor package is `/Game/__ExternalActors__/AME/Test/L_Greybox/5/MV/60VWEPP3TGHDU3ANKDBYB3`.
+
+Press **F** or **left-stick click** to acquire a visible hostile near the center of the camera. A white diamond marks the lock. Circle with lateral movement, approach for a moving heavy, or stop for a standing light. Press the same button to return to free control. Try this with the daggers both drawn and sheathed. Losing sight, exceeding retention range, target defeat, or a possession change releases the lock.
+
+For remapping, edit `IA_EngineerLockOn` in `/Game/AME/Engineer/Input/IMC_EngineerCombat`. On `BP_Engineer_CMC → CombatLockOn`, the initial acquisition and retention ranges are 15 m and 18 m. Camera follow speed and pitch offset are editable there. GASP still supplies the stride and CMC turning. Attack montages keep their existing movement and facing commitment.
+
+Lead PIE check, 2026-12-05, on the local editor checkout based on `b2a22baa` with the pending A10 changes. Circling at full lateral input reached 350 cm/s with daggers drawn and sheathed. A standing light took the target from 100 to 80 HP and a forward approach selected `AM_Engineer_MovingHeavy`. The owner, server, and observer agreed on the target and its release. UE asserted in `SceneViewport.cpp:196` as the multiplayer preview window closed after that check. The editor reopened and the DefaultLevel smoke passed with walk/jog/sprint at 200/500/700 cm/s, crouch, and hurdle traversal. Local evidence is under `runs/a10-lock-on/` in the lead workspace.
+
+Operator playtest, 2026-12-05. Locked-on circling, character facing and camera tracking felt good against the passive training target.
+
 ## Audit of requested writes and APIs
 
 Read-only audit source: `/Users/tp/code/ue-character-lab/Intermediate/PythonStub/unreal.py`, UE 5.8 headers
-under `/Users/Shared/Epic Games/UE_5.8/Engine`, and installed ACF 4.6 source. This handback supplies **manual
-editor steps**, not a Python script; there are no unaudited `unreal.*` calls to execute.
+under `/Users/Shared/Epic Games/UE_5.8/Engine`, and installed ACF 4.6 source. The non-animation script and every call/write are audited in [m1-assets-audit.md](m1-assets-audit.md).
+The following table also records the later manual montage authoring audit; no montage Python is requested.
 
 | Write / API | Audit and editability |
 | --- | --- |
@@ -216,13 +248,12 @@ editor steps**, not a Python script; there are no unaudited `unreal.*` calls to 
 | Moveset light/heavy fields | New A10 headers explicitly `EditAnywhere`; asset editor data, not placed-actor instance writes. |
 | Montage slot, section links, length | Stub `AnimMontage.slot_anim_tracks` editor property is read/write, native `SlotAnimTracks` BlueprintReadOnly and `CompositeSections` plain UPROPERTY; use Montage Editor UI, no direct Python/instance writes. `CompositeSection.next_section_name` is read-only in stub. |
 | Montage rate | Inherited `AnimationAsset.rate_scale` editor property read/write; use asset defaults, not instance edits. |
-| Root-motion setting | Stub `AnimSequence.enable_root_motion` editor property read/write, native `AnimSequence.h` asset setting. Use only owned duplicates/new assets; never disable it in a purchased/GASP source. M1 rejects a montage whose segments report root motion. |
+| Root-motion setting | Stub `AnimSequence.enable_root_motion` editor property read/write, native `AnimSequence.h` asset setting. Enable extraction on the owned sequences. The hidden mesh uses Root Motion From Montages Only. |
 | Blade sockets | Stub `SkeletalMeshSocket.socket_name` and `bone_name` are read-only. Use Skeletal Mesh Editor mesh-only socket authoring on the reserved copy; no Python direct writes and no shared skeleton save. Relative transforms are editor properties. |
 | Blade notify callbacks / event settings | UE 5.8 AnimNotifyState.h exposes the EventReference overloads used by the native class. AnimTypes.h declares MontageTickType, filter/request/server/follower/weight settings EditAnywhere/BlueprintReadWrite; the local stub lists corresponding AnimNotifyEvent properties read/write. Author times/duration and track in Montage Editor UI; no direct Duration property write or placed-instance edit. Regenerate stub after building the new native class before any Python use. |
 | ACF trace setup | Source/public header exposes `SetupCollisionManager`, `SetTraceConfig`, `StartSingleTrace`, `StopSingleTrace`; source `UpdateCollisions` owns dedup and `bAutoApplyDamage` gates TakeDamage. C++ uses these calls and protected flags; no Python property mutation is requested. |
 | GAS activation/playback | Local UE 5.8 `AbilitySystemComponent_Abilities.cpp` TryActivateAbility checks locally before server forwarding; authoritative recheck retained. `AbilityTask_PlayMontageAndWait.h` signature/delegates audited. It supplies montage replication/cancellation through ASC; runtime observer proof remains required. |
-| Core ASC, input and training target state | Core #17 is merged at 9212b89; its implementation headers were inspected read-only there. Core commits are absent on A10's package base. Audit Core's final property metadata and regenerate the stub after build before authoring those defaults. Do not guess instance health writes. |
+| Core ASC, input and training target state | Core #17 is merged at 9212b89 and included in green 78c9437; the regenerated stub and Core default flags are audited in m1-assets-audit.md. Do not guess instance health writes. |
 
-All Blueprint/component creation and save steps use the editor UI. If the lead converts these steps to a
-script, audit each exact Python API against the regenerated local stub and each write against property flags
-before running it; this manual audit is not authorization to invent Python calls.
+Non-animation Blueprint/component creation and scoped saves use the tracked script. Later montage/notify
+authoring remains an editor UI step. Any future Python extension needs a fresh exact API/property audit.

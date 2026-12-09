@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class CoreVitalsTests(unittest.TestCase):
     def test_authority_chip_defeat_and_control_retention(self):
-        # No Core tests existed. A10's window test and A20's flight test do not exercise these rules.
+        # No Core tests existed. The blade window test and the drone flight test do not exercise these rules.
         # One native run covers independent rule dimensions without repeating a gameplay workflow.
         program = r'''
 #include "Source/AME/Core/AMEVitalsPolicy.h"
@@ -44,7 +44,7 @@ int main() {
     assert(latch.IsDefeated());
     assert(!latch.Update(true, -10)); // Reentrant/duplicate lethal hits do not notify twice.
     assert(!latch.Update(true, 100));
-    assert(!latch.Update(true, 0)); // Healing does not reset M1's per-lifetime latch.
+    assert(!latch.Update(true, 0)); // Healing does not reset the per-lifetime latch.
     DefeatLatch overkill;
     assert(overkill.Update(true, -10));
     assert(KeepDroneControlAfterDefeat(true, true, true));

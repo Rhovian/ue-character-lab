@@ -6,7 +6,30 @@
 #include "GameFramework/Pawn.h"
 #include "GameFramework/Character.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Engine/Engine.h"
+#include "HAL/IConsoleManager.h"
 #include "Net/UnrealNetwork.h"
+
+namespace
+{
+TAutoConsoleVariable<bool> CVarNoDefeat(TEXT("ame.Combat.NoDefeat"), true,
+    TEXT("Nobody's health drops below 1, so no character can be defeated. On while combat is being tuned."));
+
+FAutoConsoleCommand ToggleNoDefeat(TEXT("AME.Combat.ToggleNoDefeat"),
+    TEXT("Switch whether characters can be defeated."), FConsoleCommandDelegate::CreateLambda([]
+    {
+        CVarNoDefeat->Set(!CVarNoDefeat.GetValueOnGameThread(), ECVF_SetByConsole);
+        const FString Text = FString::Printf(TEXT("Combat    \\  nobody can be defeated: %s"),
+            CVarNoDefeat.GetValueOnGameThread() ? TEXT("ON") : TEXT("off"));
+        UE_LOG(LogTemp, Log, TEXT("%s"), *Text);
+        if (GEngine) GEngine->AddOnScreenDebugMessage(static_cast<uint64>(GetTypeHash(Text.Left(6))), 6.f, FColor::Yellow, Text);
+    }));
+}
+
+bool UAMEAbilitySystemComponent::IsDefeatOff()
+{
+    return CVarNoDefeat.GetValueOnGameThread();
+}
 
 UAMEAbilitySystemComponent::UAMEAbilitySystemComponent()
 {
@@ -66,6 +89,11 @@ bool UAMEAbilitySystemComponent::IsDefeated() const
     const auto* Vitals = GetVitals();
     return Defeat.IsDefeated() || HasMatchingGameplayTag(AMETags::Defeated)
         || (Vitals && Vitals->GetHealth() <= 0);
+}
+
+bool UAMEAbilitySystemComponent::IsLiveEnemy(const UAMEAbilitySystemComponent* Other) const
+{
+    return IsValid(Other) && Other != this && Other->TeamId != TeamId && Other->GetVitals() && !Other->IsDefeated();
 }
 
 bool UAMEAbilitySystemComponent::CanAct() const

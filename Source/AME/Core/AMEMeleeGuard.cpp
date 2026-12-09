@@ -1,0 +1,195 @@
+#include "AMEMeleeComponent.h"
+
+#include "AMEAbilitySystemComponent.h"
+#include "AMECombatControls.h"
+#include "AMEGameplayLibrary.h"
+#include "AMEGameplayTags.h"
+#include "AMEGuardOpeningEffect.h"
+#include "Animation/AnimSequenceBase.h"
+#include "Engine/World.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
+
+UAMEGuardOpeningEffect::UAMEGuardOpeningEffect()
+{
+    DurationPolicy = EGameplayEffectDurationType::HasDuration;
+    DurationMagnitude = FScalableFloat(1.f);
+}
+
+bool UAMEMeleeComponent::CanHoldGuard() const
+{
+    const auto* Character = Cast<ACharacter>(GetOwner());
+    return Character && !IsReacting() && Character->GetCharacterMovement()->IsMovingOnGround()
+        && UAMEGameplayLibrary::CanAttack(UAMEAbilitySystemComponent::Find(Character))
+        && IAMECombatControls::All(Character, [](IAMECombatControls& Part) { return Part.AllowsGuard(); });
+}
+
+void UAMEMeleeComponent::SetGuardHeld(bool bHeld)
+{
+    if (!GetOwner()->HasAuthority()) return;
+    if (!bHeld)
+    {
+        BufferedGuardPressedAt = -1.;
+        if (bGuardRaised) CancelGuard(CanHoldGuard());
+        return;
+    }
+
+    FinishLightReactionIfDue();
+    if (bGuardRaised || BufferedGuardPressedAt >= 0.) return;
+    const double PressedAt = GetWorld()->GetTimeSeconds();
+    if (IsReacting() && !HitReaction.bHeavy)
+        BufferedGuardPressedAt = PressedAt;
+    else
+        TryRaiseGuard(PressedAt);
+}
+
+void UAMEMeleeComponent::TryRaiseGuard(double PressedAt)
+{
+    auto* ASC = UAMEAbilitySystemComponent::Find(GetOwner());
+    if (bGuardRaised || !ASC || !CanHoldGuard()) return;
+    const auto* Mesh = CastChecked<ACharacter>(GetOwner())->GetMesh();
+    // The loop and hit clips are required. A missing start or end leaves that phase to the rig's own blend.
+    const TCHAR* Error = AMEMelee::GetClipError(GuardClips.Loop, Mesh, EAMEClipUse::Pose);
+    if (!Error) Error = AMEMelee::GetClipError(GuardClips.Hit, Mesh, EAMEClipUse::Pose);
+    if (!Error && GuardClips.Start) Error = AMEMelee::GetClipError(GuardClips.Start, Mesh, EAMEClipUse::Pose);
+    if (!Error && GuardClips.End) Error = AMEMelee::GetClipError(GuardClips.End, Mesh, EAMEClipUse::Pose);
+    if (Error)
+    {
+        UE_CLOG(!bReportedGuardClips, LogAMECombat, Warning, TEXT("%s guard clips: %s"), *GetOwner()->GetName(), Error);
+        bReportedGuardClips = true;
+        return;
+    }
+    bGuardRaised = true;
+    bDeflectAvailable = Guard.DeflectWindow > 0.f;
+    GuardRaisedAt = PressedAt;
+    ASC->AddLooseGameplayTag(AMETags::Blocking, 1, EGameplayTagReplicationState::TagAndCountToAll);
+    SetGuardPhase(EAMEGuardPhase::Start);
+}
+
+void UAMEMeleeComponent::LowerGuard()
+{
+    if (!bGuardRaised) return;
+    bGuardRaised = bDeflectAvailable = false;
+    if (auto* ASC = UAMEAbilitySystemComponent::Find(GetOwner()))
+        ASC->RemoveLooseGameplayTag(AMETags::Blocking, 1, EGameplayTagReplicationState::TagAndCountToAll);
+}
+
+void UAMEMeleeComponent::CancelGuard(bool bPlayEnd)
+{
+    if (!GetOwner()->HasAuthority()) return;
+    BufferedGuardPressedAt = -1.;
+    LowerGuard();
+    if (GuardPresentation.Phase != EAMEGuardPhase::None)
+        SetGuardPhase(bPlayEnd ? EAMEGuardPhase::End : EAMEGuardPhase::None);
+}
+
+void UAMEMeleeComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* Tick)
+{
+    Super::TickComponent(DeltaTime, TickType, Tick);
+    const auto Phase = GuardPresentation.Phase;
+    if (Phase == EAMEGuardPhase::None || !GetOwner()->HasAuthority()) return;
+    if (!CanHoldGuard())
+    {
+        CancelGuard();
+        return;
+    }
+    if (Phase == EAMEGuardPhase::Loop) return;
+
+    const UAnimSequenceBase* Clip = GuardClips.Get(Phase);
+    if (!Clip || (GetWorld()->GetTimeSeconds() - GuardPresentation.StartedAt) * Clip->RateScale >= Clip->GetPlayLength())
+        SetGuardPhase(bGuardRaised ? EAMEGuardPhase::Loop : EAMEGuardPhase::None);
+}
+
+void UAMEMeleeComponent::SetGuardPhase(EAMEGuardPhase Phase)
+{
+    GetOwner()->FlushNetDormancy();
+    GuardPresentation.Phase = Phase;
+    GuardPresentation.StartedAt = GetWorld()->GetTimeSeconds();
+    SetComponentTickEnabled(Phase != EAMEGuardPhase::None);
+    OnRep_GuardPresentation();
+    GetOwner()->ForceNetUpdate();
+}
+
+void UAMEMeleeComponent::OnRep_GuardPresentation()
+{
+    OnPresentationChanged.Broadcast();
+}
+
+UAnimSequenceBase* UAMEMeleeComponent::GetGuardClip(float& Position, double& StartedAt, bool& bLoop) const
+{
+    UAnimSequenceBase* Clip = GuardClips.Get(GuardPresentation.Phase);
+    if (!Clip || Clip->GetPlayLength() <= 0.f) return nullptr;
+
+    StartedAt = GuardPresentation.StartedAt;
+    bLoop = GuardPresentation.Phase == EAMEGuardPhase::Loop;
+    Position = FMath::Max(0., GetPresentationTime() - StartedAt) * Clip->RateScale;
+    if (bLoop) Position = FMath::Fmod(Position, Clip->GetPlayLength());
+    return Position < Clip->GetPlayLength() ? Clip : nullptr;
+}
+
+bool UAMEMeleeComponent::GuardCovers(const AActor* Attacker) const
+{
+    if (!bGuardRaised || !Attacker) return false;
+    if (Guard.HalfAngle >= 180.f) return true;
+    const FVector ToAttacker = Attacker->GetActorLocation() - GetOwner()->GetActorLocation();
+    return FVector::DotProduct(GetOwner()->GetActorForwardVector(), ToAttacker.GetSafeNormal2D())
+        >= FMath::Cos(FMath::DegreesToRadians(Guard.HalfAngle));
+}
+
+EAMEContactOutcome UAMEMeleeComponent::ResolveGuard(
+    UAMEAbilitySystemComponent& Attacker, bool bHeavy, float& OutChipFraction)
+{
+    if (!bGuardRaised || !GetOwner()->HasAuthority()) return EAMEContactOutcome::Clean;
+    if (!CanHoldGuard())
+    {
+        CancelGuard();
+        return EAMEContactOutcome::Clean;
+    }
+    auto* Defender = UAMEAbilitySystemComponent::Find(GetOwner());
+    const AActor* Avatar = Attacker.GetAvatarActor();
+    if (!Defender || !IsValid(Avatar) || !Avatar->HasAuthority() || !Defender->IsLiveEnemy(&Attacker)
+        || !UAMEGameplayLibrary::CanAttack(&Attacker) || !GuardCovers(Avatar))
+        return EAMEContactOutcome::Clean;
+
+    OutChipFraction = FMath::Clamp(Guard.ChipFraction, 0.f, 1.f);
+    const double HeldFor = GetWorld()->GetTimeSeconds() - GuardRaisedAt;
+    const bool bInDeflectWindow = bDeflectAvailable && HeldFor <= FMath::Min(Guard.DeflectWindow, .5f);
+    bDeflectAvailable = false;
+    return bInDeflectWindow && OpenAttacker(*Defender, Attacker, bHeavy)
+        ? EAMEContactOutcome::Deflected : EAMEContactOutcome::Blocked;
+}
+
+bool UAMEMeleeComponent::OpenAttacker(
+    UAMEAbilitySystemComponent& Defender, UAMEAbilitySystemComponent& Attacker, bool bHeavy)
+{
+    auto Spec = Defender.MakeOutgoingSpec(UAMEGuardOpeningEffect::StaticClass(), 1.f, Defender.MakeEffectContext());
+    if (!Spec.IsValid()) return false;
+    // UE 5.8 GameplayEffect.h supports per-spec granted tags and a locked duration.
+    Spec.Data->DynamicGrantedTags.AddTag(bHeavy ? AMETags::LightPunish : AMETags::HeavyPunish);
+    Spec.Data->SetDuration(FMath::Clamp(Guard.OpeningDuration, .1f, 3.f), true);
+    const auto Handle = Defender.ApplyGameplayEffectSpecToTarget(*Spec.Data.Get(), &Attacker);
+    if (!Handle.IsValid()) return false;
+    ClearOpening();
+    OpenedAttacker = &Attacker;
+    OpeningHandle = Handle;
+    bOpeningRequiresHeavy = !bHeavy;
+    return true;
+}
+
+UAMEAbilitySystemComponent* UAMEMeleeComponent::GetOpenedAttacker(bool bHeavy) const
+{
+    auto* Attacker = OpenedAttacker.Get();
+    const auto* Defender = UAMEAbilitySystemComponent::Find(GetOwner());
+    const AActor* Avatar = IsValid(Attacker) ? Attacker->GetAvatarActor() : nullptr;
+    return bOpeningRequiresHeavy == bHeavy && Defender && IsValid(Avatar) && Avatar->HasAuthority()
+        && Defender->IsLiveEnemy(Attacker) && Attacker->GetActiveGameplayEffect(OpeningHandle) ? Attacker : nullptr;
+}
+
+void UAMEMeleeComponent::ClearOpening()
+{
+    auto* Attacker = OpenedAttacker.Get();
+    const auto Handle = OpeningHandle;
+    OpeningHandle.Invalidate();
+    OpenedAttacker.Reset();
+    if (Attacker && Handle.IsValid()) Attacker->RemoveActiveGameplayEffect(Handle);
+}

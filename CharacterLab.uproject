@@ -7,6 +7,11 @@
       "Name": "AME",
       "Type": "Runtime",
       "LoadingPhase": "Default"
+    },
+    {
+      "Name": "AMEAnimationEditor",
+      "Type": "Editor",
+      "LoadingPhase": "PostEngineInit"
     }
   ],
   "Plugins": [
@@ -75,6 +80,10 @@
     },
     {
       "Name": "PoseSearch",
+      "Enabled": true
+    },
+    {
+      "Name": "BlendStack",
       "Enabled": true
     },
     {

@@ -4,10 +4,16 @@ public class AME : ModuleRules
 {
 	public AME(ReadOnlyTargetRules Target) : base(Target)
 	{
-		// CollisionsManager stays public for A10 blade traces and the Core game-mode collision master.
-		// NavigationSystem is public for A20 ground-navmesh queries through its native StateTree flight task.
+		if (Target.bBuildEditor)
+		{
+			PrivateDependencyModuleNames.AddRange(new string[] { "StateTreeEditorModule", "PropertyBindingUtils", "UnrealEd", "AssetRegistry" });
+		}
+		// CollisionsManager stays public for blade traces and the Core game-mode collision master.
+		// NavigationSystem is public for the drone's ground-navmesh queries through its native StateTree flight task.
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine",
 			"GameplayAbilities", "GameplayTags", "GameplayTasks", "CollisionsManager",
-			"StateTreeModule", "GameplayStateTreeModule", "NavigationSystem", "EnhancedInput", "InputCore" });
+			"StateTreeModule", "GameplayStateTreeModule", "DeveloperSettings", "NavigationSystem", "EnhancedInput", "InputCore", "IKRig" });
+		PrivateDependencyModuleNames.Add("Niagara");
+		PrivateDependencyModuleNames.AddRange(new string[] { "AnimGraphRuntime", "BlendStack", "AnimationWarpingRuntime" });
 	}
 }

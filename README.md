@@ -50,6 +50,11 @@ The offline checks do not verify module loading or locomotion.
 `.uasset`/`.umap` use LFS attributes. The lead configures local LFS storage before saving them; no git config has
 been set by setup.
 
+## Gameplay animation tools
+
+See [Mechanic Girl animation iteration](docs/a10/animation-iteration.md) for the Grip panel,
+Animation Transitions, approval and save steps, and PIE checks.
+
 ## AME Blender references (fresh modelling track)
 
 Build the neutral reference scene with Blender **5.3** (CPU only; no inference or Unreal):
