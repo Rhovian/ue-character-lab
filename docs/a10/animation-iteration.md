@@ -111,8 +111,16 @@ To check both paths, stow once at rest, then hold forward and press **X** to dra
 - In `DA_EngineerMoveset`, **Light Chain** lists the three swings in order. Each step's **Join Time** uses
   montage seconds (0.5 and 0.644 for this set). Every attack must be readable: each of these three lands 0.3 seconds
   or more after its own windup starts, at authored speed (0.33, 0.41 and 0.30 seconds). The strike windows and joins
-  are provisional until the contact frames are set. The kick's montage traces `kick_base_r` to `kick_tip_r`, the
-  right shin and foot, in place of the right dagger. A queued swing waits for the outgoing blade window and trace to close before it starts.
+  are provisional until the contact frames are set. The kick's strike window traces `kick_base_r` to `kick_tip_r`, the
+  right shin and foot, in place of the daggers. A queued swing waits for the outgoing blade window and trace to close before it starts.
+- **Heavy Chain** in `DA_EngineerMoveset` is `TwinDaggers_Attack1_3`, a scissor cut, `Attack5_3`, a double overhead chop, and
+  `SPAttack2`, a leaping dagger cut followed by a kick. A heavy deals more, so each one's first strike lands a little
+  later than any light's: 0.47, 0.53 and 0.67 seconds after its windup starts, against 0.41 for the slowest light. The
+  first gets there by a slowed windup alone (`SetMontageWindup` in the animation authoring library plays the clip up to
+  the windup's end at its own rate), so its strike keeps its speed. `SPAttack2`'s strikes are the operator's contact
+  frames in the 120 fps clip, 73-76 and 103-106. A strike that is not a blade names its own trace on its
+  **AME Blade Live Window**: **Trace Start** and **Trace End** are `kick_base_r` and `kick_tip_r` on both kicks.
+  The other strike windows and the joins are provisional until the visual pass.
 - Operator playtest, 2026-12-05. Both heavy clips are accepted. **Right Mouse** from rest plays
   `TwinDaggers_Attack10` through `AM_Engineer_Heavy_Attack10` at 0.90×. A forward jog selects
   `TwinDaggers_SPAttack3_1` through `AM_Engineer_MovingHeavy_SPAttack3_1` at 1.00×.

@@ -60,6 +60,10 @@ const TCHAR* FAMEBladeMove::GetConfigurationError(USkeletalMeshComponent* Mesh) 
             if (Event.bCanBeFilteredViaRequest) return TEXT("Blade window: disable Can Be Filtered Via Request");
             if (!(Event.TriggerWeightThreshold >= 0.f && Event.TriggerWeightThreshold <= ZERO_ANIMWEIGHT_THRESH))
                 return TEXT("Blade window Trigger Weight Threshold must be between 0 and ZERO_ANIMWEIGHT_THRESH");
+            const auto* Strike = CastChecked<UAMEBladeWindowNotifyState>(Event.NotifyStateClass);
+            if (Strike->TraceStart.IsNone() != Strike->TraceEnd.IsNone() || (!Strike->TraceStart.IsNone()
+                && (!Mesh->DoesSocketExist(Strike->TraceStart) || !Mesh->DoesSocketExist(Strike->TraceEnd))))
+                return TEXT("A strike's own trace needs both of its sockets on the mesh");
             if (Event.GetDuration() <= 0.f || Event.GetTriggerTime() < 0.f
                 || Event.GetEndTriggerTime() >= Montage->GetPlayLength())
                 return TEXT("Blade notify needs positive duration and recovery before montage end");

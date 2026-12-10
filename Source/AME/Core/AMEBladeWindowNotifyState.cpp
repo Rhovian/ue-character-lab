@@ -18,7 +18,7 @@ void UAMEBladeWindowNotifyState::NotifyBegin(USkeletalMeshComponent* MeshComp, U
 {
     if (UAMEBladeTraceComponent* Blade = FindBlade(MeshComp))
     {
-        Blade->BeginBladeWindow(MeshComp, Animation);
+        Blade->BeginBladeWindow(MeshComp, Animation, *this);
     }
 }
 

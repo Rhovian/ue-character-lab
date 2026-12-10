@@ -29,6 +29,8 @@ constexpr float BlockTurnSeconds = .15f;
 constexpr float WindupTurnSpeed = 720.f;
 // Play-time choices for every opponent. They outlast a play session and reset with the process.
 TOptional<bool> DrillChoice[static_cast<int32>(EAMEOpponentDrill::Count)];
+TOptional<EAMEOpponentAttacks> AttacksChoice;
+const TCHAR* const AttackNames[] = { TEXT("lights"), TEXT("heavies"), TEXT("mix") };
 }
 
 AAMEMeleeOpponent::AAMEMeleeOpponent()
@@ -55,6 +57,8 @@ AAMEMeleeOpponent::AAMEMeleeOpponent()
     AbilitySystem->TeamId = 1;
     LightAbility = UAMEBladeLightAttack::StaticClass();
     AbilitySystem->StartupAbilities.Add(LightAbility);
+    HeavyAbility = UAMEBladeHeavyAttack::StaticClass();
+    AbilitySystem->StartupAbilities.Add(HeavyAbility);
     Melee = CreateDefaultSubobject<UAMEMeleeComponent>(TEXT("Melee"));
     Blade = CreateDefaultSubobject<UAMEBladeTraceComponent>(TEXT("Blade"));
     Behavior = CreateDefaultSubobject<UStateTreeComponent>(TEXT("Behavior"));
@@ -174,14 +178,24 @@ APawn* AAMEMeleeOpponent::FindPlayer(float Radius) const
     return Best;
 }
 
+void AAMEMeleeOpponent::PressAttack()
+{
+    // The same press a player makes, light or heavy at any chain position. The shared attack abilities and
+    // their press buffer do the rest.
+    const EAMEOpponentAttacks Weights = GetAttacks();
+    const bool bHeavy = HeavyAbility && Weights != EAMEOpponentAttacks::Lights
+        && (Weights == EAMEOpponentAttacks::Heavies || FMath::FRand() < HeavyChance);
+    IAMECombatControls::PressAttack(this, bHeavy ? EAMEAttackPress::Heavy : EAMEAttackPress::Light,
+        bHeavy ? HeavyAbility : LightAbility);
+}
+
 bool AAMEMeleeOpponent::BeginAttack(double Now)
 {
     if (Melee->IsReacting() || Now < ReadyAt || !FindTarget(ApproachDistance))
         return false;
     StopApproach();
     Show(EAMEOpponentPose::Idle);
-    // The same press the player's light button makes. The shared attack ability and its press buffer do the rest.
-    IAMECombatControls::PressAttack(this, EAMEAttackPress::Light, LightAbility);
+    PressAttack();
     return Blade->IsSwinging();
 }
 
@@ -196,7 +210,7 @@ bool AAMEMeleeOpponent::AdvanceAttack(double Now, float DeltaSeconds)
     if (!Pawn)
         return false;
     // It keeps pressing while it has a target, as a player working through a chain does.
-    IAMECombatControls::PressAttack(this, EAMEAttackPress::Light, LightAbility);
+    PressAttack();
     if (Blade->IsWindingUp())
     {
         // Commit facing by contact. A sidestep after the blade is live leaves the swing behind.
@@ -247,11 +261,17 @@ bool AAMEMeleeOpponent::IsDrill(EAMEOpponentDrill Switch) const
     return DrillChoice[static_cast<int32>(Switch)].Get(bPlaced[static_cast<int32>(Switch)]);
 }
 
+EAMEOpponentAttacks AAMEMeleeOpponent::GetAttacks() const
+{
+    return AttacksChoice.Get(Attacks);
+}
+
 void AAMEMeleeOpponent::ShowDrill() const
 {
     const auto State = [this](EAMEOpponentDrill Switch) { return IsDrill(Switch) ? TEXT("ON") : TEXT("off"); };
-    const FString Text = FString::Printf(TEXT("Opponent    [  attacks you: %s     ]  guards: %s     \\  nobody can be defeated: %s"),
-        State(EAMEOpponentDrill::Engage), State(EAMEOpponentDrill::Guard),
+    const FString Text = FString::Printf(
+        TEXT("Opponent    [  attacks you: %s     =  with: %s     ]  guards: %s     \\  nobody can be defeated: %s"),
+        State(EAMEOpponentDrill::Engage), AttackNames[static_cast<int32>(GetAttacks())], State(EAMEOpponentDrill::Guard),
         UAMEAbilitySystemComponent::IsDefeatOff() ? TEXT("ON") : TEXT("off"));
     UE_LOG(LogAMECombat, Log, TEXT("%s"), *Text);
     if (GEngine) GEngine->AddOnScreenDebugMessage(static_cast<uint64>(GetTypeHash(StaticClass())), 6.f, FColor::Yellow, Text);
@@ -265,6 +285,19 @@ void AAMEMeleeOpponent::SwitchDrill(UWorld* World, EAMEOpponentDrill Switch, con
     if (First) First->ShowDrill();
 }
 
+void AAMEMeleeOpponent::SwitchAttacks(UWorld* World, const TArray<FString>& Args)
+{
+    TActorIterator<AAMEMeleeOpponent> First(World);
+    // A name picks that choice. Without one it steps to the next.
+    int32 Next = (static_cast<int32>(First ? First->GetAttacks() : AttacksChoice.Get(EAMEOpponentAttacks::Mix)) + 1) % 3;
+    for (int32 Index = 0; Index < 3 && !Args.IsEmpty(); ++Index)
+    {
+        if (Args[0].Equals(AttackNames[Index], ESearchCase::IgnoreCase)) Next = Index;
+    }
+    AttacksChoice = static_cast<EAMEOpponentAttacks>(Next);
+    if (First) First->ShowDrill();
+}
+
 namespace
 {
 FAutoConsoleCommandWithWorldAndArgs DrillCommands[] = {
@@ -274,6 +307,9 @@ FAutoConsoleCommandWithWorldAndArgs DrillCommands[] = {
     { TEXT("AME.Opponent.Guard"), TEXT("Switch whether opponents hold a guard. Optional 0 or 1."),
         FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
         { AAMEMeleeOpponent::SwitchDrill(World, EAMEOpponentDrill::Guard, Args); }) },
+    { TEXT("AME.Opponent.Attacks"), TEXT("Step opponents through lights, heavies and the mix. Optional lights, heavies or mix."),
+        FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+        { AAMEMeleeOpponent::SwitchAttacks(World, Args); }) },
 };
 }
 

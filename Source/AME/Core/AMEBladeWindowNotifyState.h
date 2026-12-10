@@ -12,6 +12,14 @@ class AME_API UAMEBladeWindowNotifyState : public UAnimNotifyState
     GENERATED_BODY()
 
 public:
+    // What this strike traces in place of the moveset's blades, such as a kick's shin and foot. Both None traces
+    // the blades.
+    UPROPERTY(EditAnywhere, Category = "Strike")
+    FName TraceStart;
+
+    UPROPERTY(EditAnywhere, Category = "Strike")
+    FName TraceEnd;
+
     virtual void NotifyBegin(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation,
         float TotalDuration, const FAnimNotifyEventReference& EventReference) override;
     virtual void NotifyEnd(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation,

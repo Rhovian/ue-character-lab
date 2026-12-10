@@ -358,17 +358,7 @@ bool UAMEBladeTraceComponent::BeginSwing(UGameplayAbility* Ability, UAbilitySyst
     Movement->RotationRate.Yaw = 0;
     SetComponentTickEnabled(true);
     if (!Character->HasAuthority()) return true;
-    // One ACF trace per blade. Each of the montage's blade windows opens and closes them all; no per-frame
-    // restarts.
     SwingBlades = GetBlades(Move);
-    for (int32 Index = 0; Index < SwingBlades.Num(); ++Index)
-    {
-        FTraceInfo Trace;
-        Trace.StartSocket = SwingBlades[Index].Start;
-        Trace.EndSocket = SwingBlades[Index].End;
-        Trace.Radius = SwingBlades[Index].Radius;
-        SetTraceConfig(FName(BladeTraceName, Index + 1), Trace);
-    }
     return true;
 }
 
@@ -416,18 +406,36 @@ bool UAMEBladeTraceComponent::IsSwingPlaying() const
     return true;
 }
 
-void UAMEBladeTraceComponent::BeginBladeWindow(USkeletalMeshComponent* Mesh, UAnimSequenceBase* Animation)
+void UAMEBladeTraceComponent::BeginBladeWindow(USkeletalMeshComponent* Mesh, UAnimSequenceBase* Animation,
+    const UAMEBladeWindowNotifyState& Window)
 {
     if (MatchesNotify(Mesh, Animation) && IsSwingPlaying())
     {
+        // One ACF trace per edge of this strike: the moveset's blades, or the one line the strike names, such
+        // as a kick's. Each window configures its own, so a kick can follow a cut in one move.
+        TArray<FAMEBlade> Edges = SwingBlades;
+        if (!Window.TraceStart.IsNone() && !Edges.IsEmpty())
+        {
+            Edges.SetNum(1);
+            Edges[0].Start = Window.TraceStart;
+            Edges[0].End = Window.TraceEnd;
+        }
         // UE 5.8 AnimInstance::TriggerAnimNotifies begins each queued state once, including
         // intervals crossed within one update. ACF 4.6 keeps a hit list per trace, so two blades could each
         // report the same target: the strike's own list keeps it to one hit.
         UE_LOG(LogAMECombat, Verbose, TEXT("Blade notify begin: %s"), *GetNameSafe(GetOwner()));
         StruckThisStrike.Reset();
-        for (int32 Index = 0; Index < SwingBlades.Num(); ++Index) StartSingleTrace(FName(BladeTraceName, Index + 1));
+        for (int32 Index = 0; Index < Edges.Num(); ++Index)
+        {
+            FTraceInfo Trace;
+            Trace.StartSocket = Edges[Index].Start;
+            Trace.EndSocket = Edges[Index].End;
+            Trace.Radius = Edges[Index].Radius;
+            SetTraceConfig(FName(BladeTraceName, Index + 1), Trace);
+            StartSingleTrace(FName(BladeTraceName, Index + 1));
+        }
         bWindowOpened = bWindowLive = true;
-        if (Melee && !SwingBlades.IsEmpty()) Melee->EmitSwing(Mesh->GetSocketLocation(SwingBlades[0].Start));
+        if (Melee && !Edges.IsEmpty()) Melee->EmitSwing(Mesh->GetSocketLocation(Edges[0].Start));
     }
 }
 

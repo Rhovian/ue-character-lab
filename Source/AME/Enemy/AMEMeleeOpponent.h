@@ -29,6 +29,15 @@ enum class EAMEOpponentPose : uint8
 // The practice switches, placed on an opponent and switchable for every opponent during play.
 enum class EAMEOpponentDrill : uint8 { Engage, Guard, Count };
 
+// Which weight its attack presses are.
+UENUM()
+enum class EAMEOpponentAttacks : uint8
+{
+    Lights,
+    Heavies,
+    Mix
+};
+
 // An AI on the same combat components as the engineer. It decides where to walk, when to press attack and when
 // to hold guard, and owns nothing of how a swing, a contact, a guard or a hit reaction works.
 UCLASS()
@@ -43,6 +52,7 @@ public:
     virtual bool InterruptForReaction() override;
     virtual AActor* GetLockedTarget() const override { return FindPlayer(AcquisitionRadius); }
     static void SwitchDrill(UWorld* World, EAMEOpponentDrill Switch, const TArray<FString>& Args);
+    static void SwitchAttacks(UWorld* World, const TArray<FString>& Args);
 
 protected:
     virtual void BeginPlay() override;
@@ -75,6 +85,19 @@ private:
     // The ability an attack press activates, as the player's light input does.
     UPROPERTY(EditDefaultsOnly, Category="Enemy|Exchange")
     TSubclassOf<UGameplayAbility> LightAbility;
+
+    // The ability a heavy press activates, as the player's heavy input does.
+    UPROPERTY(EditDefaultsOnly, Category="Enemy|Exchange")
+    TSubclassOf<UGameplayAbility> HeavyAbility;
+
+    // The starting choice of attack weights. During play, = or the AME.Opponent.Attacks console command steps
+    // every opponent through lights, heavies and the mix.
+    UPROPERTY(EditAnywhere, Category="Enemy|Exchange")
+    EAMEOpponentAttacks Attacks = EAMEOpponentAttacks::Mix;
+
+    // In the mix, how often a press is the heavy of its chain position, at any position.
+    UPROPERTY(EditDefaultsOnly, Category="Enemy|Exchange", meta=(ClampMin="0", ClampMax="1"))
+    float HeavyChance = .4f;
 
     UPROPERTY(EditDefaultsOnly, Category="Enemy|Animation")
     TObjectPtr<UAnimSequence> IdleAnimation;
@@ -122,6 +145,7 @@ private:
     TWeakObjectPtr<const UAnimSequenceBase> ShownClip;
     double ShownStartedAt = 0.;
 
+    void PressAttack();
     bool Approach(double Now);
     bool BeginAttack(double Now);
     bool AdvanceAttack(double Now, float DeltaSeconds);
@@ -133,6 +157,7 @@ private:
     void StopApproach();
     bool IsOpened() const;
     bool IsDrill(EAMEOpponentDrill Switch) const;
+    EAMEOpponentAttacks GetAttacks() const;
     void ShowDrill() const;
     void HoldGuard();
     void Struck(const FAMEMeleeContact& Contact);

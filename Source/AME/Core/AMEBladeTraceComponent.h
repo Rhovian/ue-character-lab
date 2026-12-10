@@ -7,6 +7,7 @@
 #include "AMEMeleeComponent.h"
 #include "AMEBladeTraceComponent.generated.h"
 
+class UAMEBladeWindowNotifyState;
 class UAbilitySystemComponent;
 class UAMEAbilitySystemComponent;
 class ACharacter;
@@ -98,7 +99,8 @@ private:
     friend class UAMEBladeWindowNotifyState;
     bool MatchesNotify(USkeletalMeshComponent* Mesh, UAnimSequenceBase* Animation) const;
     bool IsSwingPlaying() const;
-    void BeginBladeWindow(USkeletalMeshComponent* Mesh, UAnimSequenceBase* Animation);
+    void BeginBladeWindow(USkeletalMeshComponent* Mesh, UAnimSequenceBase* Animation,
+        const UAMEBladeWindowNotifyState& Window);
     void EndBladeWindow(USkeletalMeshComponent* Mesh, UAnimSequenceBase* Animation);
     void CloseWindow();
     UFUNCTION()

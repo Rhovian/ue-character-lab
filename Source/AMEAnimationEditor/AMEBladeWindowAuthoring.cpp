@@ -52,6 +52,34 @@ bool UAMEBladeWindowAuthoring::SetMontageClip(UAnimMontage* Montage, UAnimSequen
     return true;
 }
 
+bool UAMEBladeWindowAuthoring::SetMontageWindup(UAnimMontage* Montage, float WindupEnd, float WindupRate)
+{
+    if (!Montage || !Montage->GetPathName().StartsWith(TEXT("/Game/AME/")) || Montage->SlotAnimTracks.Num() != 1
+        || Montage->SlotAnimTracks[0].AnimTrack.AnimSegments.IsEmpty() || !(WindupRate > 0.f))
+        return false;
+    TArray<FAnimSegment>& Segments = Montage->SlotAnimTracks[0].AnimTrack.AnimSegments;
+    // The last segment is the move at its own rate. A windup segment already before it is replaced.
+    FAnimSegment Body = Segments.Last();
+    const UAnimSequenceBase* Clip = Body.GetAnimReference();
+    if (!Clip || !(WindupEnd > 0.f) || WindupEnd >= Clip->GetPlayLength()) return false;
+
+    Montage->Modify();
+    FAnimSegment Windup = Body;
+    Windup.AnimStartTime = 0.f;
+    Windup.AnimEndTime = WindupEnd;
+    Windup.AnimPlayRate = WindupRate;
+    Windup.StartPos = 0.f;
+    Body.AnimStartTime = WindupEnd;
+    Body.AnimEndTime = Clip->GetPlayLength();
+    Body.StartPos = Windup.GetLength();
+    Segments = { Windup, Body };
+    Montage->Notifies.Reset();
+    Montage->SetCompositeLength(Montage->CalculateSequenceLength());
+    Montage->RefreshCacheData();
+    Montage->PostEditChange();
+    return true;
+}
+
 bool UAMEBladeWindowAuthoring::SetBladeSocket(USkeletalMesh* Mesh, FName Socket, FName Bone, FVector Location)
 {
     if (!Mesh || !Mesh->GetPathName().StartsWith(TEXT("/Game/AME/")) || Socket.IsNone()

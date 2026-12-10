@@ -102,7 +102,7 @@ void UAMEWeaponArmsAnimInstance::NativeInitializeAnimation()
     GuardOverlaySequence = nullptr;
     bGuardOverlayLoop = bGuardOverlayRestart = false;
     GuardOverlayPhaseStartedAt = -1.;
-    GuardOverlayWeight = 0.f;
+    GuardOverlayWeight = GuardTorsoWeight = GuardBodyWeight = 0.f;
     MovingTransferBlend = WalkLowerBodyGaitBlend = StowBodyBlend = StowHeadBlend = StowHeadProgress = 0.f;
     StowLegBlend = ArmDestinationGaitBlend = ArmReachBlendSeconds = 0.f;
     LeftArmReturnSeconds = RightArmReturnSeconds = 0.f;
@@ -234,6 +234,8 @@ void UAMEWeaponArmsAnimInstance::UpdateGuardOverlay(float DeltaSeconds)
 {
     bGuardOverlayRestart = false;
     float TargetWeight = 0.f;
+    float TorsoTarget = 0.f;
+    float BodyTarget = 0.f;
     const APawn* Pawn = PawnOwner.Get();
     const auto* Mesh = GetSkelMeshComponent();
     const UAnimInstance* MainAnim = Mesh ? Mesh->GetAnimInstance() : nullptr;
@@ -271,9 +273,14 @@ void UAMEWeaponArmsAnimInstance::UpdateGuardOverlay(float DeltaSeconds)
         const float Moving = FMath::SmoothStep(0.f, WalkSpeed, static_cast<float>(Pawn->GetVelocity().Size2D()));
         const float MovingWeight = FMath::Clamp(Blade->Moveset->GuardOverlayMovingWeight, 0.f, 1.f);
         TargetWeight = FMath::Lerp(.92f, MovingWeight, Moving);
+        // Standing, the clip poses the whole body. Moving, the legs stay with the gait and the torso leans in.
+        TorsoTarget = 1.f;
+        BodyTarget = 1.f - Moving;
     }
     // Keep the previous source during fade-out so the BlendStack can finish the last pose.
     GuardOverlayWeight = FMath::FInterpTo(GuardOverlayWeight, TargetWeight, DeltaSeconds, 18.f);
+    GuardTorsoWeight = FMath::FInterpTo(GuardTorsoWeight, TorsoTarget, DeltaSeconds, 18.f);
+    GuardBodyWeight = FMath::FInterpTo(GuardBodyWeight, BodyTarget, DeltaSeconds, 18.f);
 }
 
 void UAMEWeaponArmsAnimInstance::UpdateTransferPose(float DeltaSeconds)

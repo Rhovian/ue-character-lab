@@ -59,6 +59,10 @@ public:
     // Select MaxAnimationDeltaTime = 0 for this update and -1 at other times.
     UPROPERTY(Transient, BlueprintReadOnly, Category = "Guard") bool bGuardOverlayRestart = false;
     UPROPERTY(Transient, BlueprintReadOnly, Category = "Guard") float GuardOverlayWeight = 0.f;
+    // How much of the guard clip's torso and head lean shows over the gait.
+    UPROPERTY(Transient, BlueprintReadOnly, Category = "Guard") float GuardTorsoWeight = 0.f;
+    // How much of the guard clip poses the whole body, standing: its crouch, and its dip and step on a blocked hit.
+    UPROPERTY(Transient, BlueprintReadOnly, Category = "Guard") float GuardBodyWeight = 0.f;
     UPROPERTY(Transient, BlueprintReadOnly, Category = "Hit Reaction") float HitFacingWeight = 0.f;
     UPROPERTY(Transient, BlueprintReadOnly, Category = "Hit Reaction") FRotator HitRootRotation = FRotator::ZeroRotator;
 
