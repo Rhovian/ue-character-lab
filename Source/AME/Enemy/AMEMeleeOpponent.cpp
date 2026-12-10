@@ -11,6 +11,7 @@
 #include "Animation/AnimSequence.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StateTreeComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -58,6 +59,17 @@ AAMEMeleeOpponent::AAMEMeleeOpponent()
     Blade = CreateDefaultSubobject<UAMEBladeTraceComponent>(TEXT("Blade"));
     Behavior = CreateDefaultSubobject<UStateTreeComponent>(TEXT("Behavior"));
     Behavior->SetStartLogicAutomatically(false);
+
+    DaggerRight = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("DaggerRight"));
+    DaggerLeft = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("DaggerLeft"));
+    DaggerRight->SetupAttachment(GetMesh(), TEXT("hand_r"));
+    DaggerLeft->SetupAttachment(GetMesh(), TEXT("hand_l"));
+    for (UStaticMeshComponent* Dagger : { DaggerRight.Get(), DaggerLeft.Get() })
+    {
+        Dagger->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Dagger->SetGenerateOverlapEvents(false);
+        Dagger->SetCanEverAffectNavigation(false);
+    }
 }
 
 UAbilitySystemComponent* AAMEMeleeOpponent::GetAbilitySystemComponent() const
@@ -137,9 +149,11 @@ bool AAMEMeleeOpponent::Approach(double Now)
 
 APawn* AAMEMeleeOpponent::FindTarget(float Radius) const
 {
-    if (!IsDrill(EAMEOpponentDrill::Engage))
-        return nullptr;
+    return IsDrill(EAMEOpponentDrill::Engage) ? FindPlayer(Radius) : nullptr;
+}
 
+APawn* AAMEMeleeOpponent::FindPlayer(float Radius) const
+{
     APawn* Best = nullptr;
     double BestDistance = FMath::Square(static_cast<double>(Radius));
     for (auto It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
@@ -167,7 +181,7 @@ bool AAMEMeleeOpponent::BeginAttack(double Now)
     StopApproach();
     Show(EAMEOpponentPose::Idle);
     // The same press the player's light button makes. The shared attack ability and its press buffer do the rest.
-    IAMECombatControls::PressAttack(this, false, LightAbility);
+    IAMECombatControls::PressAttack(this, EAMEAttackPress::Light, LightAbility);
     return Blade->IsSwinging();
 }
 
@@ -182,7 +196,7 @@ bool AAMEMeleeOpponent::AdvanceAttack(double Now, float DeltaSeconds)
     if (!Pawn)
         return false;
     // It keeps pressing while it has a target, as a player working through a chain does.
-    IAMECombatControls::PressAttack(this, false, LightAbility);
+    IAMECombatControls::PressAttack(this, EAMEAttackPress::Light, LightAbility);
     if (Blade->IsWindingUp())
     {
         // Commit facing by contact. A sidestep after the blade is live leaves the swing behind.
@@ -223,7 +237,8 @@ void AAMEMeleeOpponent::HoldGuard()
 {
     // The same intent a player's guard button gives. A counter opening keeps the guard down until it is spent
     // or expires.
-    Melee->SetGuardHeld(IsDrill(EAMEOpponentDrill::Guard) && !Blade->IsSwinging() && !IsOpened());
+    Melee->SetGuardHeld(
+        IsDrill(EAMEOpponentDrill::Guard) && !Blade->IsSwinging() && !IsOpened() && !Melee->IsReacting());
 }
 
 bool AAMEMeleeOpponent::IsDrill(EAMEOpponentDrill Switch) const
@@ -307,7 +322,8 @@ void AAMEMeleeOpponent::RefreshAnimation()
         bLoop = true;
     }
 
-    auto* Sequence = Cast<UAnimSequence>(const_cast<UAnimSequenceBase*>(Clip));
+    // The shared moveset's guard clips are montages. This rig plays the sequence inside one.
+    auto* Sequence = AMEMelee::GetSequence(const_cast<UAnimSequenceBase*>(Clip), Position);
     auto* Anim = Cast<UAMEOpponentAnimInstance>(GetMesh()->GetAnimInstance());
     if (!Sequence || !Anim || (ShownClip == Clip && ShownStartedAt == StartedAt))
         return;

@@ -45,6 +45,8 @@ public:
     UFUNCTION(BlueprintPure, Category = "AME|Stance")
     static bool CanRunWithWeaponsStowed(const AActor* Character);
     virtual void RequestStowForRun() override;
+    // Server. Taking a lock draws the weapons; nothing stows them when it ends.
+    void DrawForLock();
     // A guard and a swing both need the weapon fully in hand. A guard also needs the body free of other montages.
     virtual bool AllowsGuard() const override;
     virtual bool AllowsSwing() const override { return State.bArmed && State.TransitionStart < 0.; }
@@ -80,6 +82,7 @@ private:
 
     UFUNCTION(Server, Reliable)
     void ServerStowForRun();
+    void Toggle();
 
     double ServerTime() const;
     float GetTransferDuration() const;

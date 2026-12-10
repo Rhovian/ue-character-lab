@@ -51,7 +51,7 @@ to the moveset. The parent Blueprint/mesh/ABP/Mechanic Girl visual setup is not 
 
 Moveset: light 20, heavy 40, chip 0.05, dagger_base/dagger_tip, radius 4; existing montage fields preserved.
 Input: Boolean actions, no modifiers/triggers; Core already binds Started once per press. Provisional mappings
-are LMB/X for light and RMB/Y for heavy (`Gamepad_FaceButton_Left`/`Top`). Context consumed at Core's existing
+are LMB/X for light and gamepad Y for heavy (`Gamepad_FaceButton_Left`/`Top`). Context consumed at Core's existing
 combat priority; device conflicts/feel still need the lead/operator check. GASP IMC_Sandbox is untouched.
 Target: replicated plain Pawn Blueprint, no AI possession, capsule root (radius 35/half-height 90), Pawn
 collision profile, visible engine cube (50x50x180 cm), no visual collision; TeamId 1 Core ASC, health/energy 100,

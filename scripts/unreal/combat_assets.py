@@ -105,7 +105,7 @@ def inputs():
         actions.append(value)
     context = asset(CONTEXT, unreal.InputMappingContext, unreal.InputMappingContext_Factory())
     for action, keys in zip(actions, (("LeftMouseButton", "Gamepad_FaceButton_Left"),
-                                     ("RightMouseButton", "Gamepad_FaceButton_Top")), strict=True):
+                                     ("Gamepad_FaceButton_Top",)), strict=True):
         context.unmap_all_keys_from_action(action)
         for name in keys:
             key = unreal.Key()
@@ -117,21 +117,29 @@ def inputs():
 def tune(move, damage):
     move.set_editor_property("damage", damage)
     move.set_editor_property("block_chip_fraction", 0.05)
-    move.set_editor_property("blade_start", "dagger_base")
-    move.set_editor_property("blade_end", "dagger_tip")
-    move.set_editor_property("trace_radius", 4.0)
     return move
+
+
+def blade(start, end):
+    value = unreal.AMEBlade()
+    value.set_editor_property("start", start)
+    value.set_editor_property("end", end)
+    value.set_editor_property("radius", 4.0)
+    return value
 
 
 def moveset():
     factory = unreal.DataAssetFactory()
     factory.set_editor_property("data_asset_class", unreal.AMEBladeMoveset)
     value = asset(MOVESET, unreal.AMEBladeMoveset, factory)
-    # Preserve a clip assigned in a later animation slot; this script never creates/edits montages.
-    configure(value, heavy=tune(value.get_editor_property("heavy"), 40.0))
-    # An authored chain keeps its own tuning. A new moveset gets one light step to assign a clip to.
-    if not value.get_editor_property("light_chain"):
-        configure(value, light_chain=[tune(unreal.AMEBladeMove(), 20.0)])
+    # This script never creates/edits montages. An authored chain keeps its own tuning. A new moveset gets one
+    # light and one heavy step to assign a clip to.
+    for chain, damage in (("light_chain", 20.0), ("heavy_chain", 40.0)):
+        if not value.get_editor_property(chain):
+            configure(value, **{chain: [tune(unreal.AMEBladeMove(), damage)]})
+    # Every strike traces both daggers.
+    if not value.get_editor_property("blades"):
+        configure(value, blades=[blade("dagger_base", "dagger_tip"), blade("dagger_base_l", "dagger_tip_l")])
     return value
 
 

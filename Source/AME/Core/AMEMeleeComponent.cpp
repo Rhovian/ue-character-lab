@@ -223,7 +223,7 @@ bool UAMEMeleeComponent::Strike(const FAMEMeleeStrike& Strike)
     auto* Guarding = Find(Defender);
     if (Guarding)
     {
-        Guarding->FinishLightReactionIfDue();
+        Guarding->FinishReactionIfDue();
         Contact.Outcome = Guarding->ResolveGuard(*Source, Strike.bHeavy, ChipFraction);
     }
     else if (Target->HasMatchingGameplayTag(AMETags::Blocking))

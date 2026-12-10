@@ -61,6 +61,7 @@ protected:
 private:
     UFUNCTION(Server, Reliable) void ServerDroneCommand(EAMEDroneCommand Command);
     UFUNCTION(Server, Reliable) void ServerAttack(bool bHeavy);
+    UFUNCTION(Server, Reliable) void ServerReleaseAttack();
     UFUNCTION(Server, Reliable) void ServerSetGuardHeld(bool bHeld);
     void RecoverEngineer();
     void RestoreEngineerState();
@@ -70,6 +71,8 @@ private:
     void UpdateLocalInput();
     void ClearLocalInput();
     void Light(const FInputActionValue& Value);
+    void LightReleased(const FInputActionValue& Value);
+    bool bAttackHeld = false;
     void Heavy(const FInputActionValue& Value);
     void GuardStart(const FInputActionValue& Value);
     void GuardEnd(const FInputActionValue& Value);

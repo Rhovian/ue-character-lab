@@ -94,22 +94,25 @@ returns independently at its own contact. Unreal's Dead Blending node carries it
 into the live destination pose. During a jogging draw or stow the approach also blends from the
 current stride. The stance asset's per-hand transfer times drive both socket attachment and these
 handoffs. Review each hand at contact as well as the feet after the second dagger is stowed.
-To check both paths, stow once at rest, then hold forward and press **Q** to draw and stow during the same jog.
+To check both paths, stow once at rest, then hold forward and press **X** to draw and stow during the same jog.
 
 ## Gameplay review
 
-- Press **Q** in normal PIE to draw or stow. Compare the whole pose through the transition, including shoulders,
+- Press **X** in normal PIE to draw or stow. Compare the whole pose through the transition, including shoulders,
   elbows, wrists, and fingers. Replay from different angles and watch the moment the destination idle takes over.
 - Check both unarmed idle and locomotion. Then check equipped idle, jog, airborne motion, and attack for
   the same saved grip and expected arm profile. Check automatic stow and acceleration on **Run**. Watch for finger penetration, handle gaps, and movement after
   the montage hands off.
 - With daggers drawn, tap **Left Mouse** or **gamepad X** while standing or walking. The first tap plays
-  `TwinDaggers_Attack1_1`. Tap during swing one for `Attack1_2`, then during swing two for `Attack1_3`.
+  `TwinDaggers_Attack9_1`, an overhead cut. Tap during it for `Attack3`, a roundhouse kick, then during the kick
+  for `Attack8`, a dash thrust.
   Holding the button plays one swing. Stop tapping to play the current swing’s recovery. With movement
   input held, the engineer resumes walking afterward. The opener allows up to 225 cm/s on the ground.
 - In `DA_EngineerMoveset`, **Light Chain** lists the three swings in order. Each step's **Join Time** uses
-  montage seconds (0.259 and 0.333 for this set). These match the joins in the source `Attack1_All` at the current playback
-  rate. A queued swing waits for the outgoing blade window and trace to close before it starts.
+  montage seconds (0.5 and 0.644 for this set). Every attack must be readable: each of these three lands 0.3 seconds
+  or more after its own windup starts, at authored speed (0.33, 0.41 and 0.30 seconds). The strike windows and joins
+  are provisional until the contact frames are set. The kick's montage traces `kick_base_r` to `kick_tip_r`, the
+  right shin and foot, in place of the right dagger. A queued swing waits for the outgoing blade window and trace to close before it starts.
 - Operator playtest, 2026-12-05. Both heavy clips are accepted. **Right Mouse** from rest plays
   `TwinDaggers_Attack10` through `AM_Engineer_Heavy_Attack10` at 0.90×. A forward jog selects
   `TwinDaggers_SPAttack3_1` through `AM_Engineer_MovingHeavy_SPAttack3_1` at 1.00×.

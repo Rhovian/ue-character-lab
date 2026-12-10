@@ -6,6 +6,7 @@
 #include "AMEBladeAttackAbility.generated.h"
 
 class UAMEBladeTraceComponent;
+class UAbilityTask_PlayMontageAndWait;
 
 // Granted to the shared replicated ASC. Human and AI call TryActivateAbilityByClass.
 UCLASS(Abstract)
@@ -31,15 +32,24 @@ protected:
 
 private:
     friend class UAMEBladeTraceComponent;
-    bool BufferLightFollowup();
-    void TryAdvanceLightCombo();
+    // Server. Starts the chain's next queued move once this one can be joined.
+    void TryAdvanceChain();
+    // The attack button was released: a windup becomes the light, joined where the windup has reached.
+    void ReleaseWindup();
+    // Server. A windup still held when its window ends becomes the heavy.
+    void AdvanceWindup();
+    // Server. Starts the first heavy as the one a held press became: joined at the moveset's heavy start time.
+    static void StartHeavyFromHold(UAbilitySystemComponent* ASC);
+    // A negative blend leaves the montage its own blend-in.
+    void PlaySwing(UAnimMontage* Montage, float StartTime = 0.f, float BlendSeconds = -1.f);
 
     UPROPERTY(Transient)
     TObjectPtr<UAMEBladeTraceComponent> Blade;
-    // The light chain's step and queued presses, on the press buffer every chain shares.
-    FAMEAttackChain Chain;
-    int32 PendingLightStep = 0;
-    int32 LightMontageInstanceID = INDEX_NONE;
+    int32 MontageInstanceID = INDEX_NONE;
+    // Set while the press is still in the moveset's windup, neither light nor heavy yet.
+    UPROPERTY(Transient)
+    TObjectPtr<UAbilityTask_PlayMontageAndWait> WindupTask;
+    double WindupStartedAt = 0.;
     UFUNCTION()
     void AuthoredMotionEnded();
     UFUNCTION()

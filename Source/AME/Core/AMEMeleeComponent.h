@@ -70,10 +70,14 @@ struct FAMEHitReactionState
     UPROPERTY()
     double StartedAt = -1.;
 
+    // How long the clip plays.
     UPROPERTY()
     float Duration = 0.f;
 
-    // A light reaction releases quickly and lets a guard pressed during it follow.
+    // How long the reaction holds its owner. After it the clip only plays out, until its owner acts.
+    UPROPERTY()
+    float Commit = 0.f;
+
     UPROPERTY()
     bool bHeavy = false;
 
@@ -143,12 +147,21 @@ public:
     // Every machine. A reaction montage plays on the owner's mesh. The owner's rig shows the guard phase clip
     // its own way and reads it when OnPresentationChanged fires.
     bool IsReacting() const { return HitReaction.StartedAt >= 0.; }
+    // The part of a reaction that holds its owner. The rest of the clip gives way to a guard, a swing or a step.
+    bool IsCommitted() const
+    {
+        return IsReacting() && GetPresentationTime() < HitReaction.StartedAt + HitReaction.Commit;
+    }
+    // Authority. A reaction's hold, or the rest of it after a guard press ended the reaction.
+    bool IsRecoveringFromHit() const;
+    // Ends a reaction that is only playing out, for an owner about to act.
+    void ReleaseReaction() { if (IsReacting() && !IsCommitted()) EndHitReaction(); }
     bool IsRecoveringFacing() const { return RecoveryAttacker.IsValid(); }
     EAMEGuardPhase GetGuardPhase() const { return GuardPresentation.Phase; }
     UAnimSequenceBase* GetGuardClip(float& Position, double& StartedAt, bool& bLoop) const;
     // For rigs that layer other poses around a reaction montage.
     int32 GetReactionMontageID() const { return PlayedReactionID; }
-    bool IsReleasedLightReaction(const FAnimMontageInstance& Instance) const;
+    bool IsReleasedReaction(const FAnimMontageInstance& Instance) const;
     double GetPresentationTime() const;
     double GetRecoveryTurnStart() const { return RecoveryTurnStart; }
     float GetRecoveryFacingYaw() const { return RecoveryFacingYaw; }
@@ -170,7 +183,11 @@ private:
     bool bDeflectAvailable = false;
     bool bReportedGuardClips = false;
     double GuardRaisedAt = 0.;
-    double BufferedGuardPressedAt = -1.;
+    // When a guard press can next deflect.
+    double DeflectReadyAt = 0.;
+    // A reaction to a hit ends on a guard press. A deflected swing's recoil does not.
+    bool bGuardEndsReaction = false;
+    double SwingReadyAt = 0.;
     TWeakObjectPtr<UAMEAbilitySystemComponent> OpenedAttacker;
     FActiveGameplayEffectHandle OpeningHandle;
     bool bOpeningRequiresHeavy = false;
@@ -182,9 +199,8 @@ private:
     FAMEHitReactionState HitReaction;
     FTimerHandle HitReactionTimer;
     int32 PlayedReactionID = INDEX_NONE;
-    int32 ReleasedLightReactionID = INDEX_NONE;
+    int32 ReleasedReactionID = INDEX_NONE;
     bool bReactionShown = false;
-    bool bPlayedLightReaction = false;
     bool bAwaitingKnockbackTravel = false;
     uint16 HitReactionHoldID = 0;
     TWeakObjectPtr<AActor> RecoveryAttacker;
@@ -209,7 +225,8 @@ private:
     bool StopReactionPresentation();
     void EndHitReaction(bool bKeepFacing = false);
     void FinishHitReaction();
-    void FinishLightReactionIfDue();
+    void FinishReactionIfDue();
+    void RefreshTick();
 
     UFUNCTION()
     void OnRep_GuardPresentation();

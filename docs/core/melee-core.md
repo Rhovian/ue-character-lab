@@ -15,11 +15,23 @@ An attacker calls `UAMEMeleeComponent::Strike` on its own component, on the serv
 
 ## Moves
 
-`FAMEMeleeMove` is what every attack is: a montage, damage, block chip fraction, impact response and the join time to the next move of a chain. `FAMEBladeMove` adds the blade trace's sockets and radius. A `UAMEBladeMoveset` holds a weapon stance's light chain, heavy, guard clips, guard tuning and weapon contact, and the blade component hands the guard and weapon to the melee component. `/Game/AME/Engineer/Data/DA_EngineerMoveset` and `/Game/AME/Enemy/DA_MeleeOpponentMoveset` are the two in the greybox.
+A `UAMEBladeMoveset` can name a **Parent**. The blade component resolves it when the moveset is set: the result is the parent's settings with every setting the child changed from its default laid over them, and **Damage Scale** scales each move's damage. Wielders of the same weapon share one moveset this way.
 
-A swing is one activation of the attack ability. It plays the move's montage, holds movement, and opens the blade trace over the montage's **AME Blade Window**. Each traced hit becomes a strike built from the move, where it landed and its weight.
+`FAMEMeleeMove` is what every attack is: a montage, its play rate, damage, block chip fraction, impact response and the join time to the next move of a chain. **Play Rate** slows or speeds the move without touching the montage; its blade window and join time are clip positions, so they keep their place in the motion. `FAMEBladeMove` is the move a blade trace finds contact for. A `UAMEBladeMoveset` holds a weapon stance's light chain, heavy chain, blades, guard clips, guard tuning and weapon contact, and the blade component hands the guard and weapon to the melee component. `/Game/AME/Engineer/Data/DA_EngineerMoveset` and `/Game/AME/Enemy/DA_MeleeOpponentMoveset` are the two in the greybox.
 
-`FAMEAttackChain` is the press buffer every chain runs on. An attack press during a move queues the next one, one press per remaining move. The queued move starts once the outgoing move has reached its **Join Time** and its blade window has closed. Without a queued press the move plays through and the chain ends. `IAMECombatControls::PressAttack` is the one attack press: the player's input calls it on the server, and the opponent's AI calls it the same way.
+Combat is locked. A swing starts and a guard is held only against a live enemy its owner is locked on (`IAMECombatControls::IsLockedOnEnemy`). Each pawn answers through `GetLockedTarget`: the player's lock-on component with its lock, the opponent with the nearest player inside its **Acquisition Radius**, whether or not it is set to attack. A guard drops when the lock ends. The lock is focus and not exclusivity, so the blade still hits whoever it reaches.
+
+A swing is one activation of the attack ability. It plays the move's montage and holds movement. Each **AME Blade Window** in the montage is one strike: while it is open every blade in the moveset's **Blades** is traced, and each target is hit once, by whichever blade reaches it. A montage with several windows strikes several times and can hit the same target with each. Every hit deals the move's damage and gives its reaction, built from the move, where it landed and its weight. The next move of a chain waits for the last window to close.
+
+A chain is a run of positions. **Light Chain** and **Heavy Chain** hold the light and the heavy of each position, and a chain can take either at every position: a light can follow a heavy and a heavy a light. A moveset with no heavy chain has lights only.
+
+A moveset's **Windup** settings make one button give both weights, on any moveset with a heavy chain. A button's first press is neither weight yet. Released inside **Window** it is the first light; still held when the window ends it is the first heavy, which joins its clip at **Heavy Start Time** and crossfades in over **Heavy Blend Seconds**. With the start time equal to the window, the heavy's blade is live as long after the press as its clip authors it.
+
+**Windup → Clip** is what the pawn shows while that first press is undecided. Empty, as the engineer's is, it stays in its ready pose and a tap starts the light from its beginning on release. With a clip slotted the clip plays at once and a tap joins the light where the clip has reached, so a tap costs no time; the clip holds its last frame, so its **Enable Auto Blend Out** is off and it carries no blade window. A held heavy from a forward jog is the moving heavy, as a heavy press is.
+
+`FAMEAttackChain` is the press buffer every chain runs on, kept by the blade component so the light and heavy abilities share it. An attack press during a move queues the light or the heavy of the next position, one press per remaining position. The queued move starts once the outgoing move has reached its **Join Time** and its blade window has closed. Without a queued press the move plays through and the chain ends.
+
+`IAMECombatControls::PressAttack` is the one attack press, and it says what it asks for. An AI's intent is a **Light** or a **Heavy**: the opponent presses Light. A player's attack button is a **Button**, neither yet. At rest it starts the windup. During a move it is timed by the same **Window** while that move plays: released inside it the press queues the light, held past it the heavy, and the next move waits at its join time until the press is decided. A heavy started inside a chain plays from the start of its clip.
 
 ## Hit reactions
 
@@ -28,16 +40,16 @@ A swing is one activation of the attack ability. It plays the move's montage, ho
 - **Directional** gives a clip per direction of travel in the defender's frame at contact. **Front** is the fallback and sets how long a directional reaction commits, so direction changes the look and not the timing.
 - **Named** gives clips by an impact response's reaction name, for a hit that asks for its own reaction such as a long stagger. A named reaction commits for its own length.
 - **Deflected** plays on a character whose own strike was deflected.
-- A heavy hit commits for the whole clip. A light hit commits for the contact rules' **Light Reaction Seconds** at most, or the whole clip at zero, which is the project's setting because the recoil shoves are timed to the whole clip.
+- A landed hit buys its attacker the next move, not a lockout. The reaction holds the struck character for the contact rules' **Light Reaction Seconds** or **Heavy Reaction Seconds**, initially 0.4 and 0.6 seconds; zero holds for the whole clip. After that the clip only plays out: it runs to its end unless its owner guards, swings or walks off, and any of those ends it at once. A guard press also ends the reaction during the hold and raises the guard, deflect window included, but the swing stays unavailable until the hold would have ended. The recoil shove finishes its travel either way. A deflected swing's recoil is the deflect's reward: it runs its whole clip and a guard press does not end it.
 - The turn back to the attacker takes the contact rules' **Recovery Turn Seconds**. It starts a quarter of the way into a light reaction and near the end of a heavy one, waits for the bulk of an authored shove, and starts at once when the response sets **Turn to Attacker on Impact**.
 
 Starting a reaction first asks the pawn's combat parts to stop what they are doing through `InterruptForReaction`. The blade component cancels its swing there, for either character. Knockback outranks the reaction's movement hold, so a struck character travels and then stays put.
 
 ## Guard
 
-A player's input and an AI's intent both call `SetGuardHeld`. The component owns `State.Blocking`, the deflect window, the opening, the guard arc, and the phases: **Start**, **Loop**, **Hit** when a contact is blocked or deflected, and **End** on release. A press during a light reaction raises the guard as that reaction ends. The guard drops by itself when its owner leaves the ground, cannot act, starts reacting, or one of the pawn's combat parts answers no to `AllowsGuard`, as the blade does during a swing and the engineer's stance does while the weapon is stowed.
+A player's input and an AI's intent both call `SetGuardHeld`. The component owns `State.Blocking`, the deflect window, the opening, the guard arc, and the phases: **Start**, **Loop**, **Hit** when a contact is blocked or deflected, and **End** on release. A press during a hit reaction ends that reaction and raises the guard. The guard drops by itself when its owner leaves the ground, cannot act, starts reacting, or one of the pawn's combat parts answers no to `AllowsGuard`, as the blade does during a swing and the engineer's stance does while the weapon is stowed.
 
-**Guard Clips** holds the four clips and **Guard** the tuning. The loop and hit clips are required. Without a start or end clip the rig's own blend raises and lowers the guard. A **Deflect Window** of zero never deflects. **Half Angle** is 90 degrees by default for every character, so a guard covers its owner's front and a hit from behind lands clean.
+**Guard Clips** holds the four clips and **Guard** the tuning. The loop and hit clips are required. Without a start or end clip the rig's own blend raises and lowers the guard. A **Deflect Window** of zero never deflects. A press whose window passes without a contact cannot deflect again for **Missed Deflect Lockout**, though its guard still blocks; a deflect ends that wait at once, so each incoming strike takes its own press. The counter into an opening is a strike like any other and lands only where its blades reach. **Half Angle** is 90 degrees by default for every character, so a guard covers its owner's front and a hit from behind lands clean.
 
 ## Clips and rigs
 
@@ -60,6 +72,17 @@ A melee component names what its owner strikes with in **Weapon Contact**. The e
 ## Player input
 
 Core's input, HUD, melee and blade code name no character's classes. A pawn's combat parts, the pawn itself and its components, implement `IAMECombatControls`, and each answers only what it owns: an attack press, lock-on, stowing to run, whether a guard or a swing is allowed now, and giving way to a hit reaction. Guard input goes straight to the melee component's `SetGuardHeld`.
+
+The keyboard and mouse bindings are in `/Game/AME/Engineer/Input/IMC_EngineerCombat`. The heavy has no key of its own: on the keyboard it comes only from holding the left mouse through the windup, so the moving heavy from a jog and a heavy started while guarding are not reachable there.
+
+| Input | Action |
+|---|---|
+| Left mouse | Tap for the light and hold for the heavy, at every position of a chain |
+| Right mouse | Guard; a press opens the deflect window |
+| Q | Take or release the lock. Taking it draws the weapons |
+| X | Draw or stow without a lock |
+
+A lock is taken on the enemy nearest the centre of the camera. It ends when Q is pressed again, when a run is started, when the target leaves its range or sight, or when the target is defeated, where it passes to the nearest enemy still in reach.
 
 ## Adding a melee character
 

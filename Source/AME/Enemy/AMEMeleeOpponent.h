@@ -11,6 +11,7 @@ class UAMEMeleeComponent;
 class UAnimSequence;
 class UAnimSequenceBase;
 class UGameplayAbility;
+class UStaticMeshComponent;
 class UStateTreeComponent;
 struct FAMEMeleeContact;
 struct FAMEOpponentTask;
@@ -40,6 +41,7 @@ public:
     virtual UAbilitySystemComponent* GetAbilitySystemComponent() const override;
     virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
     virtual bool InterruptForReaction() override;
+    virtual AActor* GetLockedTarget() const override { return FindPlayer(AcquisitionRadius); }
     static void SwitchDrill(UWorld* World, EAMEOpponentDrill Switch, const TArray<FString>& Args);
 
 protected:
@@ -62,6 +64,13 @@ private:
 
     UPROPERTY(VisibleAnywhere, Category="Enemy")
     TObjectPtr<UStateTreeComponent> Behavior;
+
+    // The daggers on show, one in each hand of the body. The blade trace reads the body's own sockets.
+    UPROPERTY(VisibleAnywhere, Category="Enemy")
+    TObjectPtr<UStaticMeshComponent> DaggerRight;
+
+    UPROPERTY(VisibleAnywhere, Category="Enemy")
+    TObjectPtr<UStaticMeshComponent> DaggerLeft;
 
     // The ability an attack press activates, as the player's light input does.
     UPROPERTY(EditDefaultsOnly, Category="Enemy|Exchange")
@@ -117,6 +126,8 @@ private:
     bool BeginAttack(double Now);
     bool AdvanceAttack(double Now, float DeltaSeconds);
     bool Recover(double Now);
+    APawn* FindPlayer(float Radius) const;
+    // The player it attacks: none unless it is set to engage.
     APawn* FindTarget(float Radius) const;
     bool IsLiveTarget(const APawn* Pawn) const;
     void StopApproach();

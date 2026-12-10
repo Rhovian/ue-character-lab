@@ -80,13 +80,110 @@ bool UAMEBladeTraceComponent::CanUseMovingHeavy() const
         && FVector::DotProduct(Velocity.GetSafeNormal2D(), Character->GetActorForwardVector()) >= ForwardDot;
 }
 
-bool UAMEBladeTraceComponent::HandleAttack(bool bHeavy, TSubclassOf<UGameplayAbility>& Ability)
+bool UAMEBladeTraceComponent::HandleAttack(EAMEAttackPress Press, TSubclassOf<UGameplayAbility>& Ability)
 {
-    if (!bHeavy && Ability && TryBufferLightAttack()) return true;
+    if (!GetOwner() || !GetOwner()->HasAuthority() || !Moveset) return false;
+    if (SwingAbility)
+    {
+        // A press during a move is for the next position of the chain.
+        QueuePress(Press);
+        return true;
+    }
+    // A press at rest starts a chain. With a heavy to hold for, a button is neither weight until its release or
+    // the window decides.
+    Chain = {};
+    if (Press == EAMEAttackPress::Button && !Moveset->HeavyChain.IsEmpty())
+    {
+        Chain.HeldSince = GetWorld()->GetTimeSeconds();
+        if (!Moveset->Windup.Clip)
+        {
+            // With no windup clip nothing plays yet: the pawn stays as it is until the press is decided.
+            SetComponentTickEnabled(true);
+            return true;
+        }
+    }
     // A heavy from a forward jog becomes the moving heavy.
-    if (bHeavy && Ability == UAMEBladeHeavyAttack::StaticClass() && CanUseMovingHeavy())
+    if (Press == EAMEAttackPress::Heavy && Ability == UAMEBladeHeavyAttack::StaticClass() && CanUseMovingHeavy())
         Ability = UAMEBladeMovingHeavyAttack::StaticClass();
     return false;
+}
+
+const FAMEAttackWindup* UAMEBladeTraceComponent::GetWindup() const
+{
+    return Moveset && Moveset->Windup.Clip && !Moveset->HeavyChain.IsEmpty() ? &Moveset->Windup : nullptr;
+}
+
+void UAMEBladeTraceComponent::ReleaseAttack()
+{
+    auto* Attack = Cast<UAMEBladeAttackAbility>(SwingAbility.Get());
+    if (Attack && Attack->WindupTask)
+    {
+        Chain.HeldSince = -1.;
+        Attack->ReleaseWindup();
+    }
+    else if (GetOwner() && GetOwner()->HasAuthority())
+    {
+        if (SwingAbility) DecideHeldPress(false);
+        else StartHeldPress(false);
+    }
+}
+
+void UAMEBladeTraceComponent::StartHeldPress(bool bHeavy)
+{
+    if (Chain.HeldSince < 0.) return;
+    Chain = {};
+    SetComponentTickEnabled(false);
+    auto* ASC = UAMEAbilitySystemComponent::Find(GetOwner());
+    if (!UAMEGameplayLibrary::CanAttack(ASC)) return;
+    // The same choices a decided press makes at rest: the light, or the heavy, which is the moving heavy from a
+    // forward jog.
+    if (!bHeavy) ASC->TryActivateAbilityByClass(UAMEBladeLightAttack::StaticClass());
+    else if (CanUseMovingHeavy()) ASC->TryActivateAbilityByClass(UAMEBladeMovingHeavyAttack::StaticClass());
+    else UAMEBladeAttackAbility::StartHeavyFromHold(ASC);
+}
+
+void UAMEBladeTraceComponent::QueuePress(EAMEAttackPress Press)
+{
+    if (Press != EAMEAttackPress::Button)
+        QueueMove(Press == EAMEAttackPress::Heavy);
+    else if (Chain.HeldSince < 0.)
+    {
+        // With no heavy at the next position there is nothing to hold for.
+        if (Moveset->HeavyChain.IsValidIndex(Chain.Step + Chain.Queued.Num() + 1))
+            Chain.HeldSince = GetWorld()->GetTimeSeconds();
+        else
+            QueueMove(false);
+    }
+}
+
+void UAMEBladeTraceComponent::DecideHeldPress(bool bHeavy)
+{
+    if (Chain.HeldSince < 0.) return;
+    Chain.HeldSince = -1.;
+    QueueMove(bHeavy);
+}
+
+void UAMEBladeTraceComponent::QueueMove(bool bHeavy)
+{
+    // One press per remaining position, each joined from the move queued before it.
+    const int32 Position = Chain.Step + Chain.Queued.Num() + 1;
+    const FAMEBladeMove* From = &Move;
+    if (!Chain.Queued.IsEmpty())
+    {
+        const auto& Before = Moveset->GetChain(Chain.Queued.Last());
+        From = Before.IsValidIndex(Position - 1) ? &Before[Position - 1] : nullptr;
+    }
+    const auto& Moves = Moveset->GetChain(bHeavy);
+    if (SwingAbility && From && Moves.IsValidIndex(Position) && FAMEAttackChain::CanJoin(*From, Moves[Position]))
+        Chain.Queued.Add(bHeavy);
+}
+
+int32 UAMEBladeTraceComponent::TakeJoin(float Position, bool& bOutHeavy)
+{
+    if (Chain.Queued.IsEmpty() || Position < Move.JoinTime || !IsContactResolved(Position)) return INDEX_NONE;
+    bOutHeavy = Chain.Queued[0];
+    Chain.Queued.RemoveAt(0);
+    return ++Chain.Step;
 }
 
 AActor* UAMEBladeTraceComponent::GetComboLock(FVector& OutDirection) const
@@ -95,40 +192,49 @@ AActor* UAMEBladeTraceComponent::GetComboLock(FVector& OutDirection) const
     return ComboLockTarget.Get();
 }
 
-bool UAMEBladeTraceComponent::TryBufferLightAttack()
-{
-    auto* Attack = Cast<UAMEBladeAttackAbility>(SwingAbility.Get());
-    return GetOwner() && GetOwner()->HasAuthority() && Attack && Attack->BufferLightFollowup();
-}
-
-bool UAMEBladeTraceComponent::HasLightFollowup(int32 LightStep) const
-{
-    return Moveset && Moveset->CanJoinLightStep(LightStep);
-}
-
 bool UAMEBladeTraceComponent::IsContactResolved(float Position)
 {
-    if (IsTraceActive(BladeTraceName) || !Move.GetMontage()) return false;
-    // ACF 4.6 StopSingleTrace queues removal. Wait for both the authored end and the actual trace close.
+    if (bWindowLive || !Move.GetMontage()) return false;
+    // ACF 4.6 StopSingleTrace queues removal. Wait for both the last strike's authored end and the actual trace
+    // close.
+    float LastEnd = -1.f;
     for (const FAnimNotifyEvent& Event : Move.GetMontage()->Notifies)
     {
         if (Event.NotifyStateClass && Event.NotifyStateClass->IsA<UAMEBladeWindowNotifyState>())
-            return Position >= Event.GetEndTriggerTime();
+            LastEnd = FMath::Max(LastEnd, Event.GetEndTriggerTime());
     }
-    return false;
+    for (int32 Index = 0; Index < SwingBlades.Num(); ++Index)
+    {
+        if (IsTraceActive(FName(BladeTraceName, Index + 1))) return false;
+    }
+    return LastEnd >= 0.f && Position >= LastEnd;
 }
 
-FAMEBladeMove UAMEBladeTraceComponent::GetMove(bool bHeavy, bool bMovingHeavy, int32 LightStep) const
+TArray<FAMEBlade> UAMEBladeTraceComponent::GetBlades(const FAMEBladeMove& Attack) const
+{
+    TArray<FAMEBlade> Blades = Moveset ? Moveset->Blades : TArray<FAMEBlade>();
+    // A montage with authored weapon tracks says where its own first blade is.
+    const UAnimMontage* Montage = Attack.GetMontage();
+    const auto* Motion = Montage ? Montage->FindMetaDataByClass<UAMEBladeMotion>() : nullptr;
+    if (Motion && !Blades.IsEmpty())
+    {
+        Blades[0].Start = Motion->BladeStart;
+        Blades[0].End = Motion->BladeEnd;
+    }
+    return Blades;
+}
+
+FAMEBladeMove UAMEBladeTraceComponent::GetMove(bool bHeavy, bool bMovingHeavy, int32 Step) const
 {
     check(Moveset);
-    FAMEBladeMove Attack = bHeavy ? Moveset->Heavy
-        : Moveset->LightChain.IsValidIndex(LightStep) ? Moveset->LightChain[LightStep] : FAMEBladeMove();
-    if (bMovingHeavy) Attack.Clip = Moveset->MovingHeavyMontage;
-    const UAnimMontage* Montage = Attack.GetMontage();
-    if (const auto* Motion = Montage ? Montage->FindMetaDataByClass<UAMEBladeMotion>() : nullptr)
+    const auto& Moves = Moveset->GetChain(bHeavy);
+    FAMEBladeMove Attack = Moves.IsValidIndex(Step) ? Moves[Step] : FAMEBladeMove();
+    Attack.Damage *= Moveset->DamageScale;
+    if (bMovingHeavy)
     {
-        Attack.BladeStart = Motion->BladeStart;
-        Attack.BladeEnd = Motion->BladeEnd;
+        // Its own montage at its own speed, with the first heavy's damage and response.
+        Attack.Clip = Moveset->MovingHeavyMontage;
+        Attack.PlayRate = 1.f;
     }
     return Attack;
 }
@@ -150,11 +256,23 @@ const TCHAR* UAMEBladeTraceComponent::GetConfigurationError(
     if (Mesh->bEnableUpdateRateOptimizations) return TEXT("Disable update-rate optimizations on hidden mannequin");
     if (!GameMode || !GameMode->FindComponentByClass<UACMCollisionsMasterComponent>())
         return TEXT("Authoritative game mode requires ACF collision master");
+    const TArray<FAMEBlade> Blades = GetBlades(Attack);
+    if (Blades.IsEmpty()) return TEXT("The moveset names no blade to trace");
+    for (const FAMEBlade& Blade : Blades)
+    {
+        if (!FMath::IsFinite(Blade.Radius) || Blade.Radius <= 0.f) return TEXT("Blade radius must be finite and positive");
+        if (!Mesh->DoesSocketExist(Blade.Start) || !Mesh->DoesSocketExist(Blade.End))
+            return TEXT("A blade's socket is missing on the hidden mannequin");
+    }
+    if (const auto* Windup = GetWindup())
+    {
+        if (const TCHAR* Error = AMEMelee::GetClipError(Windup->Clip, Mesh, EAMEClipUse::Windup)) return Error;
+    }
     return Attack.GetConfigurationError(Mesh);
 }
 
 bool UAMEBladeTraceComponent::CanBegin(
-    UAbilitySystemComponent* ASC, bool bHeavy, bool bMovingHeavy, int32 LightStep) const
+    UAbilitySystemComponent* ASC, bool bHeavy, bool bMovingHeavy, int32 Step) const
 {
     if (!GetOwner() || SwingAbility)
     {
@@ -162,16 +280,18 @@ bool UAMEBladeTraceComponent::CanBegin(
         return false;
     }
     if (!Moveset) return false;
-    const FAMEBladeMove Attack = GetMove(bHeavy, bMovingHeavy, LightStep);
+    const FAMEBladeMove Attack = GetMove(bHeavy, bMovingHeavy, Step);
     if (!GetOwner()->HasAuthority()) return Attack.GetMontage() != nullptr;
-    if (!Melee || Melee->IsReacting()) return false;
+    if (!Melee || Melee->IsRecoveringFromHit()) return false;
+    // The lock is focus, not exclusivity: the blade still hits whoever it reaches.
+    if (!IAMECombatControls::IsLockedOnEnemy(Cast<APawn>(GetOwner()))) return false;
     if (Melee->IsGuardRaised() && !GetMatchingOpenedAttacker(bHeavy)) return false;
     if (!bHeavy)
     {
         const auto* Character = Cast<ACharacter>(GetOwner());
         const auto* Movement = Character ? Character->GetCharacterMovement() : nullptr;
         if (!Movement || !Movement->IsMovingOnGround() || Movement->IsCrouching()
-            || (LightStep == 0 && Movement->Velocity.SizeSquared2D() > FMath::Square(LightWalkSpeedLimit)))
+            || (Step == 0 && Movement->Velocity.SizeSquared2D() > FMath::Square(LightWalkSpeedLimit)))
             return false;
     }
     if (bMovingHeavy && (!CanUseMovingHeavy() || !Attack.GetMontage() || !Attack.GetMontage()->HasRootMotion())) return false;
@@ -195,20 +315,21 @@ bool UAMEBladeTraceComponent::CanBegin(
 }
 
 bool UAMEBladeTraceComponent::BeginSwing(UGameplayAbility* Ability, UAbilitySystemComponent* ASC, bool bHeavy,
-    bool bMovingHeavy, int32 LightStep)
+    bool bMovingHeavy, int32 Step)
 {
     ACharacter* Character = Cast<ACharacter>(GetOwner());
     UCharacterMovementComponent* Movement = Character ? Character->GetCharacterMovement() : nullptr;
-    if (!Ability || !Movement || !CanBegin(ASC, bHeavy, bMovingHeavy, LightStep))
+    if (!Ability || !Movement || !CanBegin(ASC, bHeavy, bMovingHeavy, Step))
     {
         return false;
     }
     if (Melee)
     {
         Melee->CancelGuard();
+        Melee->ReleaseReaction();
         Melee->StopRecoveryFacing();
     }
-    if (bHeavy || LightStep == 0)
+    if (Step == 0)
     {
         AActor* Locked = IAMECombatControls::FindLockedTarget(Character);
         const auto* Source = UAMEAbilitySystemComponent::Find(Character);
@@ -220,14 +341,14 @@ bool UAMEBladeTraceComponent::BeginSwing(UGameplayAbility* Ability, UAbilitySyst
     }
     SwingAbility = Ability;
     SourceASC = ASC;
-    Move = GetMove(bHeavy, bMovingHeavy, LightStep);
+    Move = GetMove(bHeavy, bMovingHeavy, Step);
     bHeavySwing = bHeavy;
     bWindowOpened = false;
     // CMC gives animation root motion precedence. The zero source holds movement until control is released.
     TSharedPtr<FRootMotionSource_ConstantForce> Hold = MakeShared<FRootMotionSource_ConstantForce>();
     // UE 5.8 FRootMotionSource::Matches uses InstanceName for server-to-owner ID matching.
     // At a combo join the old hold can still be pending removal when the new one is applied.
-    Hold->InstanceName = FName(Ability->GetClass()->GetFName(), LightStep);
+    Hold->InstanceName = FName(Ability->GetClass()->GetFName(), Step);
     Hold->Settings.SetFlag(ERootMotionSourceSettingsFlags::IgnoreZAccumulate);
     HoldSourceID = Movement->ApplyRootMotionSource(Hold);
     SwingMovement = Movement;
@@ -237,13 +358,17 @@ bool UAMEBladeTraceComponent::BeginSwing(UGameplayAbility* Ability, UAbilitySyst
     Movement->RotationRate.Yaw = 0;
     SetComponentTickEnabled(true);
     if (!Character->HasAuthority()) return true;
-    // ACF 4.6 UpdateCollisions/StopSingleTrace already owns per-trace per-swing deduplication.
-    // Exactly one montage notify state owns this trace window; no per-frame restarts.
-    FTraceInfo Trace;
-    Trace.StartSocket = Move.BladeStart;
-    Trace.EndSocket = Move.BladeEnd;
-    Trace.Radius = Move.TraceRadius;
-    SetTraceConfig(BladeTraceName, Trace);
+    // One ACF trace per blade. Each of the montage's blade windows opens and closes them all; no per-frame
+    // restarts.
+    SwingBlades = GetBlades(Move);
+    for (int32 Index = 0; Index < SwingBlades.Num(); ++Index)
+    {
+        FTraceInfo Trace;
+        Trace.StartSocket = SwingBlades[Index].Start;
+        Trace.EndSocket = SwingBlades[Index].End;
+        Trace.Radius = SwingBlades[Index].Radius;
+        SetTraceConfig(FName(BladeTraceName, Index + 1), Trace);
+    }
     return true;
 }
 
@@ -255,8 +380,23 @@ void UAMEBladeTraceComponent::TickComponent(float DeltaTime, ELevelTick TickType
         SavedYawRate = Movement->RotationRate.Yaw;
         Movement->RotationRate.Yaw = 0;
     }
+    if (!GetOwner()->HasAuthority() || !Moveset) return;
+    if (!SwingAbility)
+    {
+        // A button held at rest. It ticks only until the window makes it the heavy.
+        if (Chain.HeldSince < 0.) SetComponentTickEnabled(false);
+        else if (GetWorld()->GetTimeSeconds() - Chain.HeldSince >= Moveset->Windup.Window) StartHeldPress(true);
+        return;
+    }
+    // The windup and a join each end one ability to start another, so each step reads the swing afresh.
     if (auto* Attack = Cast<UAMEBladeAttackAbility>(SwingAbility.Get()))
-        Attack->TryAdvanceLightCombo();
+    {
+        if (Attack->WindupTask)
+            Attack->AdvanceWindup();
+        else if (Chain.HeldSince >= 0. && GetWorld()->GetTimeSeconds() - Chain.HeldSince >= Moveset->Windup.Window)
+            DecideHeldPress(true);
+    }
+    if (auto* Attack = Cast<UAMEBladeAttackAbility>(SwingAbility.Get())) Attack->TryAdvanceChain();
 }
 
 bool UAMEBladeTraceComponent::MatchesNotify(USkeletalMeshComponent* Mesh, UAnimSequenceBase* Animation) const
@@ -281,12 +421,13 @@ void UAMEBladeTraceComponent::BeginBladeWindow(USkeletalMeshComponent* Mesh, UAn
     if (MatchesNotify(Mesh, Animation) && IsSwingPlaying())
     {
         // UE 5.8 AnimInstance::TriggerAnimNotifies begins each queued state once, including
-        // intervals crossed within one update. ACF retains its per-swing ignore/crossframe state.
+        // intervals crossed within one update. ACF 4.6 keeps a hit list per trace, so two blades could each
+        // report the same target: the strike's own list keeps it to one hit.
         UE_LOG(LogAMECombat, Verbose, TEXT("Blade notify begin: %s"), *GetNameSafe(GetOwner()));
-        StartSingleTrace(BladeTraceName);
-        bWindowOpened = true;
-        if (Melee) Melee->EmitSwing(Mesh->GetSocketLocation(Move.BladeStart));
-        TryConfirmedRiposte();
+        StruckThisStrike.Reset();
+        for (int32 Index = 0; Index < SwingBlades.Num(); ++Index) StartSingleTrace(FName(BladeTraceName, Index + 1));
+        bWindowOpened = bWindowLive = true;
+        if (Melee && !SwingBlades.IsEmpty()) Melee->EmitSwing(Mesh->GetSocketLocation(SwingBlades[0].Start));
     }
 }
 
@@ -301,11 +442,12 @@ void UAMEBladeTraceComponent::EndBladeWindow(USkeletalMeshComponent* Mesh, UAnim
 
 void UAMEBladeTraceComponent::HandleBladeHit(const FHitResult& Hit)
 {
-    if (!IsSwingPlaying() || !IsTraceActive(BladeTraceName) || Hit.GetActor() == ConfirmedRiposteHit.Get()) return;
+    if (!IsSwingPlaying() || !bWindowLive || StruckThisStrike.Contains(Hit.GetActor())) return;
     const auto* Opened = GetMatchingOpenedAttacker(bHeavySwing);
     const bool bMatchingHit = Opened && Opened->GetAvatarActor() == Hit.GetActor();
     if (ApplyBladeHit(Hit))
     {
+        StruckThisStrike.Add(Hit.GetActor());
         if (bMatchingHit) ClearOpening();
     }
     else
@@ -317,7 +459,8 @@ void UAMEBladeTraceComponent::HandleBladeHit(const FHitResult& Hit)
 
 void UAMEBladeTraceComponent::CloseWindow()
 {
-    StopSingleTrace(BladeTraceName);
+    for (int32 Index = 0; Index < SwingBlades.Num(); ++Index) StopSingleTrace(FName(BladeTraceName, Index + 1));
+    bWindowLive = false;
 }
 
 void UAMEBladeTraceComponent::ReleaseMovement(UGameplayAbility* Ability)
@@ -326,7 +469,7 @@ void UAMEBladeTraceComponent::ReleaseMovement(UGameplayAbility* Ability)
     {
         return;
     }
-    if (bHeavySwing || !GetOwner() || !GetOwner()->HasAuthority()) SetComponentTickEnabled(false);
+    if (!GetOwner() || !GetOwner()->HasAuthority()) SetComponentTickEnabled(false);
     if (UCharacterMovementComponent* Movement = SwingMovement.Get())
     {
         Movement->RemoveRootMotionSourceByID(HoldSourceID);
@@ -345,7 +488,9 @@ void UAMEBladeTraceComponent::FinishSwing(UGameplayAbility* Ability)
     if (GetOwner() && GetOwner()->HasAuthority()) CloseWindow();
     SwingAbility = nullptr;
     SourceASC = nullptr;
-    ConfirmedRiposteHit.Reset();
+    StruckThisStrike.Reset();
+    // A swing that ends without handing over ends its chain and drops the presses still waiting.
+    if (!bJoining) Chain = {};
 }
 
 void UAMEBladeTraceComponent::EndPlay(const EEndPlayReason::Type Reason)

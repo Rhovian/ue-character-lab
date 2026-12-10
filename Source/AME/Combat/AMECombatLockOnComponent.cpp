@@ -1,5 +1,6 @@
 #include "AMECombatLockOnComponent.h"
 
+#include "AMEWeaponStanceComponent.h"
 #include "../Core/AMEBladeTraceComponent.h"
 #include "../Core/AMEAbilitySystemComponent.h"
 #include "../Core/AMEGameplayLibrary.h"
@@ -59,6 +60,25 @@ namespace
             {
                 Best = Target;
                 BestDot = Dot;
+            }
+        }
+        return Best;
+    }
+
+    // The server has no camera to aim with: when a locked target is defeated the lock passes to the nearest enemy.
+    APawn* FindNearestTarget(const APlayerController& Player, APawn& Pawn,
+        const UAMEAbilitySystemComponent& Source, float Range)
+    {
+        APawn* Best = nullptr;
+        double BestDistance = FMath::Square(static_cast<double>(Range));
+        for (TActorIterator<APawn> It(Pawn.GetWorld()); It; ++It)
+        {
+            const double Distance = FVector::DistSquared(It->GetActorLocation(), Pawn.GetActorLocation());
+            if (Distance <= BestDistance && IsLiveHostile(Source, *It)
+                && Player.LineOfSightTo(*It, Pawn.GetPawnViewLocation()))
+            {
+                Best = *It;
+                BestDistance = Distance;
             }
         }
         return Best;
@@ -180,6 +200,8 @@ void UAMECombatLockOnComponent::SetLockedTarget(APawn* Target)
     LockedTarget = Target;
     OnRep_LockedTarget();
     GetOwner()->ForceNetUpdate();
+    auto* Stance = Target ? GetOwner()->FindComponentByClass<UAMEWeaponStanceComponent>() : nullptr;
+    if (Stance) Stance->DrawForLock();
 }
 
 void UAMECombatLockOnComponent::OnRep_LockedTarget()
@@ -231,12 +253,14 @@ void UAMECombatLockOnComponent::TickComponent(float DeltaTime, ELevelTick TickTy
     auto* Player = GetPossessingPlayer(Character);
     const auto* Target = LockedTarget.Get();
     auto* Source = UAMEAbilitySystemComponent::Find(Character);
-    if (!Player || !UAMEGameplayLibrary::CanAttack(Source) || !IsLiveHostile(*Source, Target)
+    const bool bCanFight = Player && UAMEGameplayLibrary::CanAttack(Source);
+    const bool bDefeated = bCanFight && !IsLiveHostile(*Source, Target);
+    if (!bCanFight || bDefeated
         || Character->GetDistanceTo(Target) > FMath::Max(AcquisitionRange, RetentionRange)
         || (Character->HasAuthority() && !Player->LineOfSightTo(Target, Character->GetPawnViewLocation())))
     {
         if (Character->HasAuthority())
-            SetLockedTarget(nullptr);
+            SetLockedTarget(bDefeated ? FindNearestTarget(*Player, *Character, *Source, AcquisitionRange) : nullptr);
         else
         {
             // A client can see defeat before the server's replicated clear arrives.
@@ -266,7 +290,7 @@ void UAMECombatLockOnComponent::TickComponent(float DeltaTime, ELevelTick TickTy
     const auto* Blade = Character->FindComponentByClass<UAMEBladeTraceComponent>();
     const auto* Melee = UAMEMeleeComponent::Find(Character);
     const bool bOutgoingSwing = Blade && Blade->IsSwinging();
-    if (!Movement->IsMovingOnGround() || (Melee && (Melee->IsReacting() || Melee->IsRecoveringFacing()))
+    if (!Movement->IsMovingOnGround() || (Melee && (Melee->IsCommitted() || Melee->IsRecoveringFacing()))
         || (!bOutgoingSwing && (Character->IsPlayingRootMotion() || Movement->HasRootMotionSources())))
     {
         RestoreMovementRotation();
@@ -290,7 +314,7 @@ void UAMECombatLockOnComponent::TurnLockedBody(float DeltaSeconds, FVector, FVec
     if (!Target || !Movement->IsMovingOnGround() || DeltaSeconds <= 0.f) return;
     auto* Character = Movement->GetCharacterOwner();
     const auto* Melee = UAMEMeleeComponent::Find(Character);
-    if (Melee && (Melee->IsReacting() || Melee->IsRecoveringFacing())) return;
+    if (Melee && (Melee->IsCommitted() || Melee->IsRecoveringFacing())) return;
     const FVector Line = (Target->GetActorLocation() - Character->GetActorLocation()).GetSafeNormal2D();
     if (Line.IsNearlyZero()) return;
 

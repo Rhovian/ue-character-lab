@@ -41,10 +41,10 @@ bool IAMECombatControls::All(const APawn* Pawn, TFunctionRef<bool(IAMECombatCont
     return bAll;
 }
 
-void IAMECombatControls::PressAttack(APawn* Pawn, bool bHeavy, TSubclassOf<UGameplayAbility> Ability)
+void IAMECombatControls::PressAttack(APawn* Pawn, EAMEAttackPress Press, TSubclassOf<UGameplayAbility> Ability)
 {
     bool bHandled = false;
-    ForEach(Pawn, [&](IAMECombatControls& Controls) { bHandled = bHandled || Controls.HandleAttack(bHeavy, Ability); });
+    ForEach(Pawn, [&](IAMECombatControls& Controls) { bHandled = bHandled || Controls.HandleAttack(Press, Ability); });
     auto* ASC = bHandled || !Ability ? nullptr : UAMEAbilitySystemComponent::Find(Pawn);
     if (UAMEGameplayLibrary::CanAttack(ASC)) ASC->TryActivateAbilityByClass(Ability);
 }
@@ -56,9 +56,16 @@ AActor* IAMECombatControls::FindLockedTarget(const APawn* Pawn)
     return Target;
 }
 
+bool IAMECombatControls::IsLockedOnEnemy(const APawn* Pawn)
+{
+    const auto* Source = UAMEAbilitySystemComponent::Find(Pawn);
+    return Source && Source->IsLiveEnemy(UAMEAbilitySystemComponent::Find(FindLockedTarget(Pawn)));
+}
+
 void UAMEPlayerControlComponent::ClearLocalInput()
 {
     GuardEnd(FInputActionValue());
+    LightReleased(FInputActionValue());
     ReleaseKeyboardGait(Controller() ? Controller()->GetPawn() : nullptr);
     // UE 5.8 EnhancedInputComponent.h RemoveBindingByHandle and EnhancedInputSubsystemInterface.h
     // RemoveMappingContext already support removing only this component's bindings/contexts.
@@ -95,6 +102,8 @@ void UAMEPlayerControlComponent::UpdateLocalInput()
             if (Action) BindingHandles.Add(Input->BindAction(Action, Event, this, Function).GetHandle());
         };
         Bind(LightAction, ETriggerEvent::Started, &UAMEPlayerControlComponent::Light);
+        Bind(LightAction, ETriggerEvent::Completed, &UAMEPlayerControlComponent::LightReleased);
+        Bind(LightAction, ETriggerEvent::Canceled, &UAMEPlayerControlComponent::LightReleased);
         Bind(HeavyAction, ETriggerEvent::Started, &UAMEPlayerControlComponent::Heavy);
         Bind(GuardAction, ETriggerEvent::Started, &UAMEPlayerControlComponent::GuardStart);
         Bind(GuardAction, ETriggerEvent::Completed, &UAMEPlayerControlComponent::GuardEnd);
@@ -138,7 +147,29 @@ void UAMEPlayerControlComponent::ActivateCombatAbility(TSubclassOf<UGameplayAbil
     if (auto* ASC = UAMEAbilitySystemComponent::Find(PC->GetPawn()); UAMEGameplayLibrary::CanAttack(ASC))
         ASC->TryActivateAbilityByClass(Ability);
 }
-void UAMEPlayerControlComponent::Light(const FInputActionValue& Value) { RequestAttack(false); }
+void UAMEPlayerControlComponent::Light(const FInputActionValue& Value)
+{
+    bAttackHeld = true;
+    RequestAttack(false);
+}
+
+void UAMEPlayerControlComponent::LightReleased(const FInputActionValue& Value)
+{
+    if (!bAttackHeld) return;
+    bAttackHeld = false;
+    const auto Release = [](IAMECombatControls& Controls) { Controls.ReleaseAttack(); };
+    const APlayerController* PC = Controller();
+    // The owner's own copy of the swing leaves its windup with the server's.
+    if (PC && PC->GetPawn() && !PC->GetPawn()->HasAuthority()) IAMECombatControls::ForEach(PC->GetPawn(), Release);
+    ServerReleaseAttack();
+}
+
+void UAMEPlayerControlComponent::ServerReleaseAttack_Implementation()
+{
+    const APlayerController* PC = Controller();
+    IAMECombatControls::ForEach(PC ? PC->GetPawn() : nullptr,
+        [](IAMECombatControls& Controls) { Controls.ReleaseAttack(); });
+}
 void UAMEPlayerControlComponent::Heavy(const FInputActionValue& Value) { RequestAttack(true); }
 
 void UAMEPlayerControlComponent::GuardStart(const FInputActionValue& Value)
@@ -176,7 +207,8 @@ void UAMEPlayerControlComponent::ServerAttack_Implementation(bool bHeavy)
     const APlayerController* PC = Controller();
     APawn* Pawn = PC ? PC->GetPawn() : nullptr;
     if (Pawn && Pawn != Drone && !bRadialOpen)
-        IAMECombatControls::PressAttack(Pawn, bHeavy, bHeavy ? HeavyAbility : LightAbility);
+        IAMECombatControls::PressAttack(Pawn, bHeavy ? EAMEAttackPress::Heavy : EAMEAttackPress::Button,
+            bHeavy ? HeavyAbility : LightAbility);
 }
 
 void UAMEPlayerControlComponent::ToggleWeaponStance(const FInputActionValue& Value) { ActivateCombatAbility(WeaponStanceAbility); }

@@ -72,44 +72,35 @@ struct FAMEMeleeMove
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Attack")
     TObjectPtr<UAMEMeleeImpactResponse> ImpactResponse;
 
+    // How fast the clip plays. Its contact window and join time are clip positions, so they keep their place in
+    // the motion.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Attack", meta = (ClampMin = "0.1", ClampMax = "3"))
+    float PlayRate = 1.f;
+
     // Clip position at which the next move of a chain can take over. Zero plays the clip through.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Attack", meta = (ClampMin = "0", Units = "s"))
     float JoinTime = 0.f;
 };
 
-// The press buffer every chain of moves runs on, for a player's button and an AI's intent alike. A press during
-// a move queues the next one, and that move starts once the outgoing one has reached its join time and its
-// contact has resolved. Without a queued press the outgoing move plays through and the chain ends.
+// The press buffer every chain of moves runs on, for a player's button and an AI's intent alike. A chain is a run
+// of positions, each with a light and a heavy move. A press during a move queues the light or the heavy of the
+// next position, and that move starts once the outgoing one has reached its join time and its contact has
+// resolved. Without a queued press the outgoing move plays through and the chain ends.
 struct FAMEAttackChain
 {
+    // The position of the move in play.
     int32 Step = 0;
-    int32 Buffered = 0;
+    // Presses waiting for their move, oldest first: true asks for the heavy.
+    TArray<bool, TInlineAllocator<4>> Queued;
+    // When a button still down was pressed. It is neither yet: its release makes it the light, the moveset's
+    // window the heavy.
+    double HeldSince = -1.;
 
     static AME_API bool CanJoin(const FAMEMeleeMove& Move, const FAMEMeleeMove& Next);
-
-    template <typename MoveType>
-    static bool CanJoin(const TArray<MoveType>& Moves, int32 From)
-    {
-        return Moves.IsValidIndex(From) && Moves.IsValidIndex(From + 1) && CanJoin(Moves[From], Moves[From + 1]);
-    }
-
-    // Keeps one press per remaining move that can be joined, stopping at the first that cannot.
-    template <typename MoveType>
-    void Press(const TArray<MoveType>& Moves)
-    {
-        if (CanJoin(Moves, Step + Buffered)) ++Buffered;
-    }
-
-    // The move to start now, spending one press, or INDEX_NONE.
-    template <typename MoveType>
-    int32 TakeJoin(const TArray<MoveType>& Moves, float ClipPosition, bool bContactResolved)
-    {
-        if (Buffered <= 0 || !bContactResolved || !CanJoin(Moves, Step) || ClipPosition < Moves[Step].JoinTime)
-            return INDEX_NONE;
-        --Buffered;
-        return ++Step;
-    }
 };
+
+// What an attack press asks for. A player's button is not yet either weight.
+enum class EAMEAttackPress : uint8 { Light, Heavy, Button };
 
 USTRUCT(BlueprintType)
 struct FAMEGuardTuning
@@ -120,6 +111,12 @@ struct FAMEGuardTuning
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Guard",
         meta = (ClampMin = "0", ClampMax = "0.5", Units = "s"))
     float DeflectWindow = .16f;
+
+    // A guard press whose deflect window passes without a contact cannot deflect again for this long. Its guard
+    // still blocks. A deflect ends the wait at once.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Guard",
+        meta = (ClampMin = "0", ClampMax = "3", Units = "s"))
+    float MissedDeflectLockout = .4f;
 
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Guard", meta = (ClampMin = "0", ClampMax = "1"))
     float ChipFraction = .05f;
@@ -205,14 +202,17 @@ public:
 };
 
 // What a clip is for decides what it must be. A pose holds or loops in place, a reaction plays in place and
-// ends, and a swing ends and may carry root motion.
-enum class EAMEClipUse : uint8 { Pose, Reaction, Swing };
+// ends, a swing ends and may carry root motion, and a windup is a swing's start that holds its last frame.
+enum class EAMEClipUse : uint8 { Pose, Reaction, Swing, Windup };
 
 namespace AMEMelee
 {
     // The one check of whether a mesh can play a clip: null, or what is wrong with it. A sequence needs this
     // mesh's skeleton and a positive length and rate. A montage also needs a single DefaultSlot track.
     AME_API const TCHAR* GetClipError(const UAnimSequenceBase* Clip, const USkeletalMeshComponent* Mesh, EAMEClipUse Use);
+    // The sequence a pose clip plays, with the clip position turned into that sequence's time. A montage gives
+    // its one segment's, so a rig that plays sequences can show the montages another rig layers.
+    AME_API UAnimSequence* GetSequence(UAnimSequenceBase* Clip, float& Position);
     inline bool CanPlay(const UAnimSequenceBase* Clip, const USkeletalMeshComponent* Mesh,
         EAMEClipUse Use = EAMEClipUse::Pose)
     {
@@ -290,10 +290,13 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Contact")
     TMap<EAMEContactOutcome, FAMEContactOutcomeScale> Outcomes;
 
-    // A light hit commits its defender for at most this long. Zero commits for the whole reaction, which the
-    // authored recoil shoves are timed to.
+    // The advantage a landed hit buys: its defender cannot swing for this long, at most the reaction's length.
+    // Zero keeps them for the whole reaction. A guard press ends the reaction at once and leaves the wait.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hit Reaction", meta = (ClampMin = "0", Units = "s"))
-    float LightReactionSeconds = 0.f;
+    float LightReactionSeconds = .4f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hit Reaction", meta = (ClampMin = "0", Units = "s"))
+    float HeavyReactionSeconds = .6f;
 
     // How long a struck character's turn back to its attacker takes once it starts.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hit Reaction",

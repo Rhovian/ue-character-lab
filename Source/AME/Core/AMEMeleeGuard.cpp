@@ -21,6 +21,7 @@ bool UAMEMeleeComponent::CanHoldGuard() const
     const auto* Character = Cast<ACharacter>(GetOwner());
     return Character && !IsReacting() && Character->GetCharacterMovement()->IsMovingOnGround()
         && UAMEGameplayLibrary::CanAttack(UAMEAbilitySystemComponent::Find(Character))
+        && IAMECombatControls::IsLockedOnEnemy(Character)
         && IAMECombatControls::All(Character, [](IAMECombatControls& Part) { return Part.AllowsGuard(); });
 }
 
@@ -29,18 +30,24 @@ void UAMEMeleeComponent::SetGuardHeld(bool bHeld)
     if (!GetOwner()->HasAuthority()) return;
     if (!bHeld)
     {
-        BufferedGuardPressedAt = -1.;
         if (bGuardRaised) CancelGuard(CanHoldGuard());
         return;
     }
 
-    FinishLightReactionIfDue();
-    if (bGuardRaised || BufferedGuardPressedAt >= 0.) return;
-    const double PressedAt = GetWorld()->GetTimeSeconds();
-    if (IsReacting() && !HitReaction.bHeavy)
-        BufferedGuardPressedAt = PressedAt;
-    else
-        TryRaiseGuard(PressedAt);
+    FinishReactionIfDue();
+    if (bGuardRaised) return;
+    // A hit costs its defender the next swing, not the guard: the press ends the reaction and keeps the wait.
+    if (IsReacting() && bGuardEndsReaction)
+    {
+        SwingReadyAt = HitReaction.StartedAt + HitReaction.Commit;
+        EndHitReaction(true);
+    }
+    TryRaiseGuard(GetWorld()->GetTimeSeconds());
+}
+
+bool UAMEMeleeComponent::IsRecoveringFromHit() const
+{
+    return IsCommitted() || GetWorld()->GetTimeSeconds() < SwingReadyAt;
 }
 
 void UAMEMeleeComponent::TryRaiseGuard(double PressedAt)
@@ -60,8 +67,11 @@ void UAMEMeleeComponent::TryRaiseGuard(double PressedAt)
         return;
     }
     bGuardRaised = true;
-    bDeflectAvailable = Guard.DeflectWindow > 0.f;
+    bDeflectAvailable = Guard.DeflectWindow > 0.f && PressedAt >= DeflectReadyAt;
     GuardRaisedAt = PressedAt;
+    // The press spends the deflect until a contact proves it right.
+    if (bDeflectAvailable)
+        DeflectReadyAt = PressedAt + FMath::Min(Guard.DeflectWindow, .5f) + FMath::Max(Guard.MissedDeflectLockout, 0.f);
     ASC->AddLooseGameplayTag(AMETags::Blocking, 1, EGameplayTagReplicationState::TagAndCountToAll);
     SetGuardPhase(EAMEGuardPhase::Start);
 }
@@ -77,7 +87,6 @@ void UAMEMeleeComponent::LowerGuard()
 void UAMEMeleeComponent::CancelGuard(bool bPlayEnd)
 {
     if (!GetOwner()->HasAuthority()) return;
-    BufferedGuardPressedAt = -1.;
     LowerGuard();
     if (GuardPresentation.Phase != EAMEGuardPhase::None)
         SetGuardPhase(bPlayEnd ? EAMEGuardPhase::End : EAMEGuardPhase::None);
@@ -86,8 +95,14 @@ void UAMEMeleeComponent::CancelGuard(bool bPlayEnd)
 void UAMEMeleeComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* Tick)
 {
     Super::TickComponent(DeltaTime, TickType, Tick);
+    if (!GetOwner()->HasAuthority()) return;
+    // Past its hold a reaction only plays out, and gives way as soon as its owner walks off.
+    const auto* Walker = Cast<ACharacter>(GetOwner());
+    if (IsReacting() && !IsCommitted() && Walker
+        && !Walker->GetCharacterMovement()->GetCurrentAcceleration().IsNearlyZero())
+        EndHitReaction();
     const auto Phase = GuardPresentation.Phase;
-    if (Phase == EAMEGuardPhase::None || !GetOwner()->HasAuthority()) return;
+    if (Phase == EAMEGuardPhase::None) return;
     if (!CanHoldGuard())
     {
         CancelGuard();
@@ -105,9 +120,15 @@ void UAMEMeleeComponent::SetGuardPhase(EAMEGuardPhase Phase)
     GetOwner()->FlushNetDormancy();
     GuardPresentation.Phase = Phase;
     GuardPresentation.StartedAt = GetWorld()->GetTimeSeconds();
-    SetComponentTickEnabled(Phase != EAMEGuardPhase::None);
+    RefreshTick();
     OnRep_GuardPresentation();
     GetOwner()->ForceNetUpdate();
+}
+
+void UAMEMeleeComponent::RefreshTick()
+{
+    SetComponentTickEnabled(
+        GuardPresentation.Phase != EAMEGuardPhase::None || (GetOwner()->HasAuthority() && IsReacting()));
 }
 
 void UAMEMeleeComponent::OnRep_GuardPresentation()
@@ -155,8 +176,9 @@ EAMEContactOutcome UAMEMeleeComponent::ResolveGuard(
     const double HeldFor = GetWorld()->GetTimeSeconds() - GuardRaisedAt;
     const bool bInDeflectWindow = bDeflectAvailable && HeldFor <= FMath::Min(Guard.DeflectWindow, .5f);
     bDeflectAvailable = false;
-    return bInDeflectWindow && OpenAttacker(*Defender, Attacker, bHeavy)
-        ? EAMEContactOutcome::Deflected : EAMEContactOutcome::Blocked;
+    if (!bInDeflectWindow || !OpenAttacker(*Defender, Attacker, bHeavy)) return EAMEContactOutcome::Blocked;
+    DeflectReadyAt = 0.;
+    return EAMEContactOutcome::Deflected;
 }
 
 bool UAMEMeleeComponent::OpenAttacker(

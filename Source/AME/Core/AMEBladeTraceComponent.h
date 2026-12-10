@@ -32,14 +32,16 @@ public:
     void SetMoveset(UAMEBladeMoveset* InMoveset);
 
     bool CanUseMovingHeavy() const;
-    bool TryBufferLightAttack();
-    bool CanBegin(UAbilitySystemComponent* ASC, bool bHeavy, bool bMovingHeavy, int32 LightStep = 0) const;
+    bool CanBegin(UAbilitySystemComponent* ASC, bool bHeavy, bool bMovingHeavy, int32 Step = 0) const;
     bool BeginSwing(UGameplayAbility* Ability, UAbilitySystemComponent* ASC, bool bHeavy, bool bMovingHeavy,
-        int32 LightStep = 0);
+        int32 Step = 0);
     void ReleaseMovement(UGameplayAbility* Ability);
     void FinishSwing(UGameplayAbility* Ability);
     const FAMEBladeMove& GetSwingMove() const { return Move; }
-    virtual bool HandleAttack(bool bHeavy, TSubclassOf<UGameplayAbility>& Ability) override;
+    // The moveset's windup when it has both a windup clip and a heavy to branch into.
+    const FAMEAttackWindup* GetWindup() const;
+    virtual bool HandleAttack(EAMEAttackPress Press, TSubclassOf<UGameplayAbility>& Ability) override;
+    virtual void ReleaseAttack() override;
     virtual bool AllowsGuard() const override { return Moveset && !SwingAbility; }
     virtual bool InterruptForReaction() override;
 
@@ -66,15 +68,32 @@ private:
     FAMEBladeMove Move;
     bool bHeavySwing = false;
     bool bWindowOpened = false;
+    // The blades this swing traces, and whether a strike's window is open now.
+    TArray<FAMEBlade> SwingBlades;
+    bool bWindowLive = false;
+    // Who this strike has hit, by any blade. Each of a move's windows is a strike of its own.
+    TSet<TWeakObjectPtr<AActor>> StruckThisStrike;
+    TArray<FAMEBlade> GetBlades(const FAMEBladeMove& Attack) const;
     TWeakObjectPtr<UCharacterMovementComponent> SwingMovement;
     uint16 HoldSourceID = 0;
     double SavedYawRate = 0;
     bool bSavedControllerYaw = false;
 
-    FAMEBladeMove GetMove(bool bHeavy, bool bMovingHeavy, int32 LightStep) const;
+    FAMEBladeMove GetMove(bool bHeavy, bool bMovingHeavy, int32 Step) const;
+    // The chain this pawn is in, on the server. The owner's copy follows each move it is told to start.
+    FAMEAttackChain Chain;
+    // Set while the chain hands over from one move's ability to the next.
+    bool bJoining = false;
+    // Queues the light or the heavy of the next free position when the move before it can be joined.
+    void QueuePress(EAMEAttackPress Press);
+    void QueueMove(bool bHeavy);
+    void DecideHeldPress(bool bHeavy);
+    // Starts the chain a button held at rest turned out to ask for.
+    void StartHeldPress(bool bHeavy);
+    // The position to start now and its weight, spending the oldest queued press, or INDEX_NONE.
+    int32 TakeJoin(float Position, bool& bOutHeavy);
     const TCHAR* GetConfigurationError(UAbilitySystemComponent* ASC, const FAMEBladeMove& Attack) const;
     friend class UAMEBladeAttackAbility;
-    bool HasLightFollowup(int32 LightStep) const;
     bool IsContactResolved(float Position);
     friend class UAMEBladeWindowNotifyState;
     bool MatchesNotify(USkeletalMeshComponent* Mesh, UAnimSequenceBase* Animation) const;
@@ -91,9 +110,7 @@ private:
     // The shared melee core resolves this pawn's contacts, guard and hit reactions.
     UPROPERTY(Transient)
     TObjectPtr<UAMEMeleeComponent> Melee;
-    TWeakObjectPtr<AActor> ConfirmedRiposteHit;
 
     UAMEAbilitySystemComponent* GetMatchingOpenedAttacker(bool bHeavy) const;
     void ClearOpening();
-    void TryConfirmedRiposte();
 };

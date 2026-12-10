@@ -1,6 +1,7 @@
 #include "AMEBladeWindowAuthoring.h"
 
 #include "Animation/AnimMontage.h"
+#include "Animation/AnimSequence.h"
 #include "Core/AMEBladeWindowNotifyState.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/SkeletalMeshSocket.h"
@@ -10,24 +11,44 @@ bool UAMEBladeWindowAuthoring::ConfigureBladeWindow(UAnimMontage* Montage)
 {
     if (!Montage || !Montage->GetPathName().StartsWith(TEXT("/Game/AME/"))) return false;
 
-    FAnimNotifyEvent* Window = nullptr;
-    for (FAnimNotifyEvent& Event : Montage->Notifies)
+    const auto IsWindow = [](const FAnimNotifyEvent& Event)
     {
-        if (!Event.NotifyStateClass || !Event.NotifyStateClass->IsA<UAMEBladeWindowNotifyState>()) continue;
-        if (Window) return false;
-        Window = &Event;
-    }
-    if (!Window) return false;
+        return Event.NotifyStateClass && Event.NotifyStateClass->IsA<UAMEBladeWindowNotifyState>();
+    };
+    if (!Montage->Notifies.ContainsByPredicate(IsWindow)) return false;
 
-    const FScopedTransaction Transaction(NSLOCTEXT("AMEBladeWindow", "Configure", "Configure the AME blade window"));
+    const FScopedTransaction Transaction(NSLOCTEXT("AMEBladeWindow", "Configure", "Configure the AME blade windows"));
     Montage->Modify();
-    Window->MontageTickType = EMontageNotifyTickType::Queued;
-    Window->NotifyFilterType = ENotifyFilterType::NoFiltering;
-    Window->bCanBeFilteredViaRequest = false;
-    Window->bTriggerOnDedicatedServer = true;
-    Window->bTriggerOnFollower = false;
-    Window->TriggerWeightThreshold = ZERO_ANIMWEIGHT_THRESH;
+    for (FAnimNotifyEvent& Window : Montage->Notifies)
+    {
+        if (!IsWindow(Window)) continue;
+        Window.MontageTickType = EMontageNotifyTickType::Queued;
+        Window.NotifyFilterType = ENotifyFilterType::NoFiltering;
+        Window.bCanBeFilteredViaRequest = false;
+        Window.bTriggerOnDedicatedServer = true;
+        Window.bTriggerOnFollower = false;
+        Window.TriggerWeightThreshold = ZERO_ANIMWEIGHT_THRESH;
+    }
     Montage->RefreshCacheData();
+    return true;
+}
+
+bool UAMEBladeWindowAuthoring::SetMontageClip(UAnimMontage* Montage, UAnimSequence* Clip)
+{
+    if (!Montage || !Clip || !Montage->GetPathName().StartsWith(TEXT("/Game/AME/"))
+        || Montage->SlotAnimTracks.Num() != 1 || Montage->SlotAnimTracks[0].AnimTrack.AnimSegments.Num() != 1
+        || Clip->GetSkeleton() != Montage->GetSkeleton())
+        return false;
+
+    Montage->Modify();
+    FAnimSegment& Segment = Montage->SlotAnimTracks[0].AnimTrack.AnimSegments[0];
+    const float Rate = Segment.AnimPlayRate;
+    Segment.SetAnimReference(Clip, true);
+    Segment.AnimPlayRate = Rate;
+    Montage->Notifies.Reset();
+    Montage->SetCompositeLength(Montage->CalculateSequenceLength());
+    Montage->RefreshCacheData();
+    Montage->PostEditChange();
     return true;
 }
 

@@ -62,13 +62,10 @@ class CombatAssetsTests(unittest.TestCase):
             self.assertEqual(printed, [obj.package for obj in selected])
 
     def test_rerun_retains_clips_and_authored_chain(self):
-        tuned = {"damage": 20.0, "block_chip_fraction": 0.05, "blade_start": "dagger_base",
-                 "blade_end": "dagger_tip", "trace_radius": 4.0}
+        tuned = {"damage": 20.0, "block_chip_fraction": 0.05}
         module = private_script(SimpleNamespace(DataAssetFactory=Mock(), AMEBladeMoveset=object,
-                                                AMEBladeMove=lambda: Props("")))
-        heavy_clip = object()
-        heavy = Props(module.MOVESET, clip=heavy_clip)
-        tuning = Props(module.MOVESET, heavy=heavy, light_chain=[])
+                                                AMEBladeMove=lambda: Props(""), AMEBlade=lambda: Props("")))
+        tuning = Props(module.MOVESET, heavy_chain=[], light_chain=[], blades=[])
         with patch.object(module, "asset", return_value=tuning):
             self.assertIs(module.moveset(), tuning)
             first = tuning.properties["light_chain"]
@@ -78,7 +75,10 @@ class CombatAssetsTests(unittest.TestCase):
             self.assertIs(module.moveset(), tuning)
         self.assertIs(tuning.properties["light_chain"], first)
         self.assertEqual(first[0].properties, tuned | {"clip": "light", "damage": 12.0})
-        self.assertEqual(heavy.properties, tuned | {"clip": heavy_clip, "damage": 40.0})
+        self.assertEqual([step.properties for step in tuning.properties["heavy_chain"]], [tuned | {"damage": 40.0}])
+        self.assertEqual([edge.properties for edge in tuning.properties["blades"]],
+                         [{"start": "dagger_base", "end": "dagger_tip", "radius": 4.0},
+                          {"start": "dagger_base_l", "end": "dagger_tip_l", "radius": 4.0}])
 
     def test_visual_reuses_inherited_slot_and_keeps_hidden_mesh_separate(self):
         # A mutant which ignores an existing component takes a fully valid mocked creation path;

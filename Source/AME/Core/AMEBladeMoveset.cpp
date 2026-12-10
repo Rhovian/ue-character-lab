@@ -9,20 +9,36 @@ UAnimMontage* FAMEBladeMove::GetMontage() const
     return Clip;
 }
 
-bool UAMEBladeMoveset::CanJoinLightStep(int32 Step) const
+UAMEBladeMoveset* UAMEBladeMoveset::Resolve(UObject* Outer, int32 Depth)
 {
-    return FAMEAttackChain::CanJoin(LightChain, Step);
+    // The depth stops a loop of parents.
+    if (!Parent || Depth > 8) return this;
+    auto* Merged = DuplicateObject<UAMEBladeMoveset>(Parent->Resolve(Outer, Depth + 1), Outer);
+    Merged->ClearFlags(RF_Public | RF_Standalone);
+    Merged->SetFlags(RF_Transient);
+    Merged->Parent = nullptr;
+    const UObject* Defaults = GetClass()->GetDefaultObject();
+    for (TFieldIterator<FProperty> It(StaticClass(), EFieldIteratorFlags::ExcludeSuper); It; ++It)
+    {
+        if (It->GetFName() != GET_MEMBER_NAME_CHECKED(UAMEBladeMoveset, Parent)
+            && !It->Identical_InContainer(this, Defaults))
+            It->CopyCompleteValue_InContainer(Merged, this);
+    }
+    return Merged;
 }
 
 bool UAMEBladeMoveset::IsAttackMontage(const UAnimMontage* Montage, bool bAlignedLungeOnly) const
 {
     if (!Montage) return false;
-    if (Montage == Heavy.Clip || Montage == MovingHeavyMontage)
-        return !bAlignedLungeOnly || Heavy.bAlignLockedForwardMotion;
-    return LightChain.ContainsByPredicate([Montage, bAlignedLungeOnly](const FAMEBladeMove& Move)
+    if (Montage == Windup.Clip && !LightChain.IsEmpty())
+        return !bAlignedLungeOnly || LightChain[0].bAlignLockedForwardMotion;
+    if (Montage == MovingHeavyMontage && !HeavyChain.IsEmpty())
+        return !bAlignedLungeOnly || HeavyChain[0].bAlignLockedForwardMotion;
+    const auto Matches = [Montage, bAlignedLungeOnly](const FAMEBladeMove& Move)
     {
         return Move.Clip == Montage && (!bAlignedLungeOnly || Move.bAlignLockedForwardMotion);
-    });
+    };
+    return LightChain.ContainsByPredicate(Matches) || HeavyChain.ContainsByPredicate(Matches);
 }
 
 const TCHAR* FAMEBladeMove::GetConfigurationError(USkeletalMeshComponent* Mesh) const
@@ -31,9 +47,7 @@ const TCHAR* FAMEBladeMove::GetConfigurationError(USkeletalMeshComponent* Mesh) 
     const UAnimMontage* Montage = GetMontage();
     if (!Montage) return TEXT("A blade move needs a montage");
     // Damage and chip eligibility are validated by Core's damage path, not duplicated here.
-    if (!FMath::IsFinite(TraceRadius) || TraceRadius <= 0.f) return TEXT("Blade radius must be finite and positive");
-    if (!Mesh->DoesSocketExist(BladeStart)) return TEXT("Blade start socket missing on hidden mannequin");
-    if (!Mesh->DoesSocketExist(BladeEnd)) return TEXT("Blade end socket missing on hidden mannequin");
+    if (!FMath::IsFinite(PlayRate) || PlayRate <= 0.f) return TEXT("Play rate must be finite and positive");
     int32 Windows = 0;
     for (const FAnimNotifyEvent& Event : Montage->Notifies)
     {
@@ -51,6 +65,6 @@ const TCHAR* FAMEBladeMove::GetConfigurationError(USkeletalMeshComponent* Mesh) 
                 return TEXT("Blade notify needs positive duration and recovery before montage end");
         }
     }
-    if (Windows != 1) return TEXT("Attack montage requires exactly one AME Blade Live Window notify state");
+    if (Windows < 1) return TEXT("An attack montage needs an AME Blade Window notify state for each strike");
     return nullptr;
 }

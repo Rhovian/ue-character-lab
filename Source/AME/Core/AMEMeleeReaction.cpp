@@ -5,6 +5,7 @@
 #include "AMECombatSettings.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
+#include "Animation/AnimSequence.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Curves/CurveFloat.h"
 #include "Engine/SkeletalMesh.h"
@@ -44,6 +45,18 @@ namespace
     }
 }
 
+UAnimSequence* AMEMelee::GetSequence(UAnimSequenceBase* Clip, float& Position)
+{
+    if (auto* Sequence = Cast<UAnimSequence>(Clip)) return Sequence;
+    const auto* Montage = Cast<UAnimMontage>(Clip);
+    const FAnimTrack* Track = Montage ? Montage->GetAnimationData(TEXT("DefaultSlot")) : nullptr;
+    const FAnimSegment* Segment = Track && Track->AnimSegments.Num() == 1 ? &Track->AnimSegments[0] : nullptr;
+    float Time = 0.f;
+    auto* Sequence = Segment ? Cast<UAnimSequence>(Segment->GetAnimationData(Position, Time)) : nullptr;
+    if (Sequence) Position = Time;
+    return Sequence;
+}
+
 const TCHAR* AMEMelee::GetClipError(
     const UAnimSequenceBase* Clip, const USkeletalMeshComponent* Mesh, EAMEClipUse Use)
 {
@@ -58,7 +71,8 @@ const TCHAR* AMEMelee::GetClipError(
 
     if (Montage->SlotAnimTracks.Num() != 1 || Montage->SlotAnimTracks[0].SlotName != TEXT("DefaultSlot"))
         return TEXT("the montage must have exactly one DefaultSlot track");
-    if (Use == EAMEClipUse::Swing)
+    const bool bWindup = Use == EAMEClipUse::Windup;
+    if (Use == EAMEClipUse::Swing || bWindup)
     {
         if (!FMath::IsNearlyEqual(Montage->RateScale, 1.f)) return TEXT("a swing montage's rate must be 1");
         const auto* Anim = Mesh->GetAnimInstance();
@@ -69,7 +83,9 @@ const TCHAR* AMEMelee::GetClipError(
         return TEXT("the montage must be one section in place");
     if (Use == EAMEClipUse::Pose) return nullptr;
 
-    if (!Montage->bEnableAutoBlendOut) return TEXT("the montage must blend out on completion");
+    if (bWindup && Montage->bEnableAutoBlendOut)
+        return TEXT("a windup montage holds its last frame: turn off its Enable Auto Blend Out");
+    if (!bWindup && !Montage->bEnableAutoBlendOut) return TEXT("the montage must blend out on completion");
     for (const FCompositeSection& Section : Montage->CompositeSections)
     {
         if (!Section.NextSectionName.IsNone()) return TEXT("the montage's sections must not link or loop");
@@ -131,10 +147,14 @@ bool UAMEMeleeComponent::BeginReaction(UAnimMontage* Clip, bool bOwnLength, bool
     // Direction changes the presentation, while the front clip still sets commitment.
     const UAnimMontage* Reference = bFront && !bOwnLength ? Reactions->Front.Get() : Clip;
     const float FullDuration = Reference->GetPlayLength() / Reference->RateScale;
-    const float LightSeconds = UAMECombatSettings::GetContactRules().LightReactionSeconds;
+    // A deflected swing has no attacker. Its recoil is the deflect's reward and commits in full.
+    bGuardEndsReaction = Attacker != nullptr;
+    const auto& Rules = UAMECombatSettings::GetContactRules();
+    const float Seconds = bHeavy ? Rules.HeavyReactionSeconds : Rules.LightReactionSeconds;
     HitReaction.StartedAt = GetWorld()->GetTimeSeconds();
-    HitReaction.Duration = bHeavy || LightSeconds <= 0.f ? FullDuration
-        : FMath::Min(FullDuration, FMath::Max(.01f, LightSeconds));
+    HitReaction.Duration = FullDuration;
+    HitReaction.Commit = !bGuardEndsReaction || Seconds <= 0.f ? FullDuration
+        : FMath::Min(FullDuration, FMath::Max(.01f, Seconds));
     HitReaction.bHeavy = bHeavy;
     HitReaction.bTurnOnImpact = bTurnOnImpact;
     HitReaction.FacingYaw = FacingYaw;
@@ -142,6 +162,7 @@ bool UAMEMeleeComponent::BeginReaction(UAnimMontage* Clip, bool bOwnLength, bool
     HitReaction.Attacker = Attacker;
     HitReaction.PlayRate = Clip->GetPlayLength() / (FullDuration * Clip->RateScale);
     OnRep_HitReaction();
+    RefreshTick();
     Character->ForceNetUpdate();
     return true;
 }
@@ -193,15 +214,14 @@ void UAMEMeleeComponent::PresentReaction(ACharacter& Character, UAnimMontage& Mo
         PlayedReactionID = Instance->GetInstanceID();
 
     bReactionShown = true;
-    bPlayedLightReaction = !HitReaction.bHeavy;
     auto* Movement = Character.GetCharacterMovement();
-    if (bDriveFacing && Movement->IsMovingOnGround())
+    if (bDriveFacing && Movement->IsMovingOnGround() && Elapsed < HitReaction.Commit)
     {
         // Finite CMC hold matches by name and duration on authority and owner (UE 5.8 RootMotionSource.cpp).
         // Knockback outranks it, so a struck character travels and then stays put.
         auto Hold = MakeShared<FRootMotionSource_ConstantForce>();
         Hold->InstanceName = FName(ReactionHoldName, static_cast<int32>(GetTypeHash(HitReaction.StartedAt) & 0x7fffffff));
-        Hold->Duration = HitReaction.Duration;
+        Hold->Duration = HitReaction.Commit;
         Hold->SetTime(Elapsed);
         Hold->Settings.SetFlag(ERootMotionSourceSettingsFlags::IgnoreZAccumulate);
         HitReactionHoldID = Movement->ApplyRootMotionSource(Hold);
@@ -235,7 +255,7 @@ void UAMEMeleeComponent::MaintainHitFacing(float, FVector, FVector)
     const auto* Attacker = RecoveryAttacker.Get();
     const auto* AttackerASC = UAMEAbilitySystemComponent::Find(Attacker);
     const bool bLiveAttacker = Attacker && (!AttackerASC || !AttackerASC->IsDefeated());
-    const bool bCommitted = bReactionShown;
+    const bool bCommitted = bReactionShown && IsCommitted();
     if (Character->IsPlayingRootMotion()
         || (!bCommitted && (!bLiveAttacker || !Movement->IsMovingOnGround()
             || !Movement->GetCurrentAcceleration().IsNearlyZero()
@@ -291,11 +311,11 @@ bool UAMEMeleeComponent::StopReactionPresentation()
     PlayedReactionID = INDEX_NONE;
     if (!Instance || !Instance->Montage) return bWasShown;
 
-    if (bPlayedLightReaction) ReleasedLightReactionID = Instance->GetInstanceID();
+    // A reaction cut short gives way at once and no longer counts as playing.
     if (!Instance->IsStopped())
     {
-        const float BlendOut = Instance->Montage->GetDefaultBlendOutTime();
-        Anim->Montage_Stop(bPlayedLightReaction ? FMath::Min(.05f, BlendOut) : BlendOut, Instance->Montage);
+        ReleasedReactionID = Instance->GetInstanceID();
+        Anim->Montage_Stop(FMath::Min(.05f, Instance->Montage->GetDefaultBlendOutTime()), Instance->Montage);
     }
     return bWasShown;
 }
@@ -303,12 +323,12 @@ bool UAMEMeleeComponent::StopReactionPresentation()
 void UAMEMeleeComponent::EndHitReaction(bool bKeepFacing)
 {
     if (GetWorld()) GetWorld()->GetTimerManager().ClearTimer(HitReactionTimer);
-    BufferedGuardPressedAt = -1.;
     const bool bWasShown = StopReactionPresentation();
     if (!bKeepFacing) StopRecoveryFacing();
     if (HitReaction.StartedAt >= 0. && GetOwner() && GetOwner()->HasAuthority())
     {
         HitReaction = {};
+        RefreshTick();
         GetOwner()->ForceNetUpdate();
     }
     if (bWasShown) OnPresentationChanged.Broadcast();
@@ -316,19 +336,17 @@ void UAMEMeleeComponent::EndHitReaction(bool bKeepFacing)
 
 void UAMEMeleeComponent::FinishHitReaction()
 {
-    const double PressedAt = BufferedGuardPressedAt;
     EndHitReaction(true);
-    if (PressedAt >= 0. && GetOwner() && GetOwner()->HasAuthority()) TryRaiseGuard(PressedAt);
 }
 
-void UAMEMeleeComponent::FinishLightReactionIfDue()
+void UAMEMeleeComponent::FinishReactionIfDue()
 {
-    if (!HitReaction.bHeavy && HitReaction.StartedAt >= 0.
+    if (HitReaction.StartedAt >= 0.
         && GetWorld()->GetTimeSeconds() >= HitReaction.StartedAt + HitReaction.Duration)
         FinishHitReaction();
 }
 
-bool UAMEMeleeComponent::IsReleasedLightReaction(const FAnimMontageInstance& Instance) const
+bool UAMEMeleeComponent::IsReleasedReaction(const FAnimMontageInstance& Instance) const
 {
-    return Instance.GetInstanceID() == ReleasedLightReactionID && Instance.IsStopped();
+    return Instance.GetInstanceID() == ReleasedReactionID && Instance.IsStopped();
 }

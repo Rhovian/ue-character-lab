@@ -8,7 +8,8 @@
 #include "NativeGameplayTags.h"
 #include "Templates/UnrealTemplate.h"
 
-UE_DEFINE_GAMEPLAY_TAG_STATIC(LightComboContinuation, "Event.Combat.LightCombo.Continue");
+UE_DEFINE_GAMEPLAY_TAG_STATIC(ChainContinuation, "Event.Combat.Chain.Continue");
+UE_DEFINE_GAMEPLAY_TAG_STATIC(HeavyFromHold, "Event.Combat.Heavy.FromHold");
 
 UAMEBladeAttackAbility::UAMEBladeAttackAbility()
 {
@@ -41,7 +42,7 @@ bool UAMEBladeAttackAbility::CanActivateAbility(const FGameplayAbilitySpecHandle
         UE_LOG(LogAMECombat, Warning, TEXT("Attack requires an avatar with AMEBladeTraceComponent"));
         return false;
     }
-    return Trace->CanBegin(ActorInfo->AbilitySystemComponent.Get(), bHeavyAttack, bMovingHeavy, PendingLightStep);
+    return Trace->CanBegin(ActorInfo->AbilitySystemComponent.Get(), bHeavyAttack, bMovingHeavy, Trace->Chain.Step);
 }
 
 void UAMEBladeAttackAbility::ActivateAbility(const FGameplayAbilitySpecHandle Handle,
@@ -50,25 +51,24 @@ void UAMEBladeAttackAbility::ActivateAbility(const FGameplayAbilitySpecHandle Ha
 {
     const AActor* Avatar = ActorInfo ? ActorInfo->AvatarActor.Get() : nullptr;
     Blade = Avatar ? Avatar->FindComponentByClass<UAMEBladeTraceComponent>() : nullptr;
-    if (!bHeavyAttack)
+    if (Blade && !Avatar->HasAuthority())
     {
-        Chain.Step = PendingLightStep;
-        if (Avatar && !Avatar->HasAuthority() && TriggerEventData
-            && TriggerEventData->EventTag == LightComboContinuation)
+        // The server's chain says which position this is. The owner's copy is told by the event that starts it.
+        Blade->Chain = {};
+        if (TriggerEventData && TriggerEventData->EventTag == ChainContinuation)
         {
             const double Step = TriggerEventData->EventMagnitude;
-            if (!Blade || !Blade->Moveset || !(Step >= 1. && Step < Blade->Moveset->LightChain.Num())
-                || static_cast<int32>(Step) != Step
-                || !Blade->HasLightFollowup(static_cast<int32>(Step) - 1))
+            if (!Blade->Moveset || !(Step >= 1. && Step < Blade->Moveset->GetChain(bHeavyAttack).Num())
+                || static_cast<int32>(Step) != Step)
             {
                 EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
                 return;
             }
-            Chain.Step = static_cast<int32>(Step);
+            Blade->Chain.Step = static_cast<int32>(Step);
         }
     }
-    if (!Blade || !Blade->BeginSwing(
-        this, ActorInfo->AbilitySystemComponent.Get(), bHeavyAttack, bMovingHeavy, Chain.Step))
+    const int32 Step = Blade ? Blade->Chain.Step : 0;
+    if (!Blade || !Blade->BeginSwing(this, ActorInfo->AbilitySystemComponent.Get(), bHeavyAttack, bMovingHeavy, Step))
     {
         UE_LOG(LogAMECombat, Warning, TEXT("Attack activation failed: missing blade/session prerequisites"));
         EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
@@ -87,8 +87,33 @@ void UAMEBladeAttackAbility::ActivateAbility(const FGameplayAbilitySpecHandle Ha
         return;
     }
     UAnimMontage* Montage = Blade->GetSwingMove().GetMontage();
+    const FAMEAttackWindup* Windup = Blade->GetWindup();
+    // The owner's own button is what the server is timing.
+    const bool bHeld = !Avatar->HasAuthority() || Blade->Chain.HeldSince >= 0.;
+    if (Windup && !bHeavyAttack && Step == 0 && bHeld)
+    {
+        // A button's first press on a moveset with a windup is not decided yet: a release makes it the light,
+        // the end of the window the heavy.
+        WindupStartedAt = GetWorld()->GetTimeSeconds();
+        WindupTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(
+            this, NAME_None, Windup->Clip, Blade->GetSwingMove().PlayRate);
+        WindupTask->OnInterrupted.AddDynamic(this, &UAMEBladeAttackAbility::Interrupted);
+        WindupTask->OnCancelled.AddDynamic(this, &UAMEBladeAttackAbility::Interrupted);
+        WindupTask->ReadyForActivation();
+    }
+    else if (bHeavyAttack && TriggerEventData && TriggerEventData->EventTag == HeavyFromHold)
+    {
+        const FAMEAttackWindup& Held = Blade->Moveset->Windup;
+        PlaySwing(Montage, FMath::Min(Held.HeavyStartTime, Montage->GetPlayLength()), Held.HeavyBlendSeconds);
+    }
+    else
+        PlaySwing(Montage);
+}
+
+void UAMEBladeAttackAbility::PlaySwing(UAnimMontage* Montage, float StartTime, float BlendSeconds)
+{
     UAbilityTask_PlayMontageAndWait* Task = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(
-        this, NAME_None, Montage, 1.f, NAME_None, true, 1.f, 0.f, true);
+        this, NAME_None, Montage, Blade->GetSwingMove().PlayRate, NAME_None, true, 1.f, StartTime, true);
     // UE 5.8 FAnimMontageInstance::Advance extracts the final substep before dispatching
     // queued blend-out. A zero trigger puts this event at the authored section endpoint.
     if (Montage->HasRootMotion() && Montage->BlendOutTriggerTime == 0.f)
@@ -96,50 +121,84 @@ void UAMEBladeAttackAbility::ActivateAbility(const FGameplayAbilitySpecHandle Ha
     Task->OnCompleted.AddDynamic(this, &UAMEBladeAttackAbility::Completed);
     Task->OnInterrupted.AddDynamic(this, &UAMEBladeAttackAbility::Interrupted);
     Task->OnCancelled.AddDynamic(this, &UAMEBladeAttackAbility::Interrupted);
+    // UE 5.8 UAbilitySystemComponent::PlayMontageInternal starts a montage with the asset's own blend-in and
+    // blends the outgoing montage out over the same time. A move leaving the windup crossfades over its own
+    // time for this one play.
+    const float AssetBlend = Montage->BlendIn.GetBlendTime();
+    if (BlendSeconds >= 0.f) Montage->BlendIn.SetBlendTime(BlendSeconds);
     Task->ReadyForActivation();
-    if (!bHeavyAttack && IsActive() && Avatar->HasAuthority())
+    Montage->BlendIn.SetBlendTime(AssetBlend);
+    if (IsActive() && CurrentActorInfo && CurrentActorInfo->IsNetAuthority())
     {
-        const auto* Anim = ActorInfo->GetAnimInstance();
+        const auto* Anim = CurrentActorInfo->GetAnimInstance();
         const auto* Instance = Anim ? Anim->GetActiveInstanceForMontage(Montage) : nullptr;
-        if (Instance) LightMontageInstanceID = Instance->GetInstanceID();
+        if (Instance) MontageInstanceID = Instance->GetInstanceID();
     }
 }
 
-bool UAMEBladeAttackAbility::BufferLightFollowup()
+void UAMEBladeAttackAbility::ReleaseWindup()
 {
-    if (bHeavyAttack || !IsActive() || !IsValid(Blade)) return false;
-    if (!Blade->Moveset) return false;
-    Chain.Press(Blade->Moveset->LightChain);
-    if (Chain.Buffered > 0) TryAdvanceLightCombo();
-    return true;
+    const FAMEAttackWindup* Windup = WindupTask && IsActive() && IsValid(Blade) ? Blade->GetWindup() : nullptr;
+    if (!Windup || !CurrentActorInfo) return;
+    const auto* Anim = CurrentActorInfo->GetAnimInstance();
+    const float Position = Anim ? Anim->Montage_GetPosition(Windup->Clip) : 0.f;
+    // Ended first, so the light taking the slot is not this ability being interrupted.
+    WindupTask->EndTask();
+    WindupTask = nullptr;
+    PlaySwing(Blade->GetSwingMove().GetMontage(), Position);
 }
 
-void UAMEBladeAttackAbility::TryAdvanceLightCombo()
+void UAMEBladeAttackAbility::AdvanceWindup()
 {
-    if (Chain.Buffered <= 0 || !IsValid(Blade) || !Blade->Moveset || !CurrentActorInfo) return;
+    const FAMEAttackWindup* Windup = WindupTask && IsValid(Blade) ? Blade->GetWindup() : nullptr;
+    if (!Windup || !CurrentActorInfo || !CurrentActorInfo->IsNetAuthority()
+        || GetWorld()->GetTimeSeconds() - WindupStartedAt < Windup->Window)
+        return;
+    auto* ASC = CurrentActorInfo->AbilitySystemComponent.Get();
+    EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);
+    if (!IsActive()) StartHeavyFromHold(ASC);
+}
+
+void UAMEBladeAttackAbility::StartHeavyFromHold(UAbilitySystemComponent* ASC)
+{
+    const auto* Heavy = ASC ? ASC->FindAbilitySpecFromClass(UAMEBladeHeavyAttack::StaticClass()) : nullptr;
+    if (!Heavy) return;
+    // The owner starts its own copy of a server-initiated ability from this event, as a chain step does.
+    FGameplayEventData Event;
+    Event.EventTag = HeavyFromHold;
+    ASC->InternalTryActivateAbility(Heavy->Handle, FPredictionKey(), nullptr, nullptr, &Event);
+}
+
+void UAMEBladeAttackAbility::TryAdvanceChain()
+{
+    if (WindupTask || !IsValid(Blade) || !CurrentActorInfo || !CurrentActorInfo->IsNetAuthority()) return;
     auto* ASC = CurrentActorInfo->AbilitySystemComponent.Get();
     auto* Anim = CurrentActorInfo->GetAnimInstance();
     if (!ASC || ASC->GetAnimatingAbility() != this || !Anim) return;
     // UE 5.8's active montage lookup drops an instance at blend-out. Its ID remains valid through recovery.
-    const auto* Instance = Anim->GetMontageInstanceForID(LightMontageInstanceID);
+    const auto* Instance = Anim->GetMontageInstanceForID(MontageInstanceID);
     if (!Instance) return;
-    FAMEAttackChain Next = Chain;
-    const float Position = Instance->GetPosition();
-    const int32 NextStep = Next.TakeJoin(Blade->Moveset->LightChain, Position, Blade->IsContactResolved(Position));
+    UAMEBladeTraceComponent* Trace = Blade;
+    bool bNextHeavy = false;
+    const int32 NextStep = Trace->TakeJoin(Instance->GetPosition(), bNextHeavy);
     if (NextStep == INDEX_NONE) return;
-    const auto Handle = CurrentSpecHandle;
-    EndAbility(Handle, CurrentActorInfo, CurrentActivationInfo, true, false);
-    if (IsActive() || !ASC->FindAbilitySpecFromHandle(Handle)) return;
+    const TSubclassOf<UGameplayAbility> NextClass = bNextHeavy
+        ? UAMEBladeHeavyAttack::StaticClass() : UAMEBladeLightAttack::StaticClass();
+    const auto* Next = ASC->FindAbilitySpecFromClass(NextClass);
+    const auto NextHandle = Next ? Next->Handle : FGameplayAbilitySpecHandle();
 
     // UE 5.8 sends a ServerInitiated activation's tagged event data to the owner before activating it locally.
-    // Re-activate the same spec only after GAS ends the outgoing swing and sends its ordered end RPC.
-    const TGuardValue<int32> NextStepScope(PendingLightStep, NextStep);
+    // The next move's ability starts only after GAS ends this one and sends its ordered end RPC. The chain
+    // survives the handover and ends with it when the next move does not start.
+    Trace->bJoining = true;
+    EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, false);
     FGameplayEventData Event;
-    Event.EventTag = LightComboContinuation;
+    Event.EventTag = ChainContinuation;
     Event.EventMagnitude = NextStep;
-    if (ASC->InternalTryActivateAbility(Handle, FPredictionKey(), nullptr, nullptr, &Event)
-        && IsActive() && Chain.Step == NextStep)
-        Chain.Buffered = Next.Buffered;
+    if (!IsActive() && NextHandle.IsValid())
+        ASC->InternalTryActivateAbility(NextHandle, FPredictionKey(), nullptr, nullptr, &Event);
+    Trace->bJoining = false;
+    if (!Trace->IsSwinging()) Trace->Chain = {};
 }
 
 void UAMEBladeAttackAbility::AuthoredMotionEnded()
@@ -161,8 +220,8 @@ void UAMEBladeAttackAbility::EndAbility(const FGameplayAbilitySpecHandle Handle,
     const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilityActivationInfo ActivationInfo,
     bool bReplicateEndAbility, bool bWasCancelled)
 {
-    Chain = {};
-    LightMontageInstanceID = INDEX_NONE;
+    MontageInstanceID = INDEX_NONE;
+    WindupTask = nullptr;
     if (IsValid(Blade))
     {
         Blade->FinishSwing(this);

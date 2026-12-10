@@ -226,7 +226,7 @@ Operator playtest, 2026-12-05. Locomotion passed both unarmed and with daggers e
 
 Open `L_Greybox` and press **Play**. The saved **Dagger Training Target** stands three meters in front of **PlayerStart - GASP**. Stop and press Play again for a fresh 100 HP target after defeat. Its external actor package is `/Game/__ExternalActors__/AME/Test/L_Greybox/5/MV/60VWEPP3TGHDU3ANKDBYB3`.
 
-Press **F** or **left-stick click** to acquire a visible hostile near the center of the camera. A white diamond marks the lock. Circle with lateral movement, approach for a moving heavy, or stop for a standing light. Press the same button to return to free control. Try this with the daggers both drawn and sheathed. Losing sight, exceeding retention range, target defeat, or a possession change releases the lock.
+Press **Q** or **left-stick click** to acquire a visible hostile near the center of the camera. A white diamond marks the lock. Circle with lateral movement, approach for a moving heavy, or stop for a standing light. Press the same button to return to free control. Try this with the daggers both drawn and sheathed. Losing sight, exceeding retention range, target defeat, or a possession change releases the lock.
 
 For remapping, edit `IA_EngineerLockOn` in `/Game/AME/Engineer/Input/IMC_EngineerCombat`. On `BP_Engineer_CMC → CombatLockOn`, the initial acquisition and retention ranges are 15 m and 18 m. Camera follow speed and pitch offset are editable there. GASP still supplies the stride and CMC turning. Attack montages keep their existing movement and facing commitment.
 

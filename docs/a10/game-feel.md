@@ -4,7 +4,7 @@
 
 Move to walk. Hold either Shift key to jog and release it to walk again. For a run, tap Shift briefly and press it a second time within 0.28 seconds. You can release Shift once moving. Stopping movement ends the run. With daggers drawn, running requests a sheath and the sprint gait takes over once the weapons are stowed.
 
-In free movement the engineer faces the direction of travel. Press F with a target in view to lock on. Walking and jogging now strafe around that target. Double-tap Shift to break lock and run freely, or press F again to unlock at the current walk or jog. Locking on during a run returns to a strafe walk, or a strafe jog if Shift is held.
+In free movement the engineer faces the direction of travel. Press Q with a target in view to lock on; attacks start only while locked. Walking and jogging now strafe around that target. Double-tap Shift to break lock and run freely, or press Q again to unlock at the current walk or jog. Locking on during a run returns to a strafe walk, or a strafe jog if Shift is held.
 
 Drawing the daggers leads to the original authored ready idle, `TwinDaggers_Idle`. **Use Full Body Armed Idle** is enabled and **Armed Idle Weight** is 1.0. The separate standing leg and forward-walk-arm overrides are disabled.
 
@@ -18,7 +18,7 @@ Lock-on keeps the player facing the selected enemy through grounded movement, sw
 
 Enable **Align Locked Forward Motion** on a move with a frontal advancing strike. The dagger set uses it on light 3. During a frontal lock it keeps the lunge’s signed forward advance on the live line to the target. The defender’s knockback still uses the attacker and defender positions at contact. To check a new set, start face-to-face at melee range and play the entire combo without repositioning either pawn between hits. Check the finisher against a floor line, then repeat from a flank and without lock.
 
-For equipped walking, **Armed Walk Blend Space** selects the eight in-place `TwinDaggers_Walk_*_Loop` clips by travel relative to facing. Backward occupies both ends of the angle range. **Armed Walk Blend Scale** is 0.50 for daggers and defaults to 1 for other sets. The half-weight layer runs from the spine through the hands. GASP drives the lower body. The separate locked arm overlay is off. In PIE, draw, attack once and let the transition settle. Walk freely, then press F and check all eight directions. Holding Shift hands off to jog.
+For equipped walking, **Armed Walk Blend Space** selects the eight in-place `TwinDaggers_Walk_*_Loop` clips by travel relative to facing. Backward occupies both ends of the angle range. **Armed Walk Blend Scale** is 0.50 for daggers and defaults to 1 for other sets. The half-weight layer runs from the spine through the hands. GASP drives the lower body. The separate locked arm overlay is off. In PIE, press X to draw and let the transition settle. Walk freely, then press Q to lock and check all eight directions. Holding Shift hands off to jog.
 
 
 ## Dagger contact
@@ -58,7 +58,7 @@ In **Directional** on the opponent’s hit reaction set, the pack’s `Hit_R` tr
 | --- | --- |
 | Miss | A quiet blade swish when the live window opens. The view stays steady. |
 | Light hit | Swish, a short dry contact at the blade hit point, and a small kick on the attacker's camera. Each connected combo step gets one contact. |
-| Standing or moving heavy | A fuller, lower contact and a stronger camera kick. A confirmed heavy counter uses the same response. |
+| Standing or moving heavy | A fuller, lower contact and a stronger camera kick. A heavy counter uses the same response. |
 | A swing is blocked | A steel clang in place of the contact sound, lower and longer for a heavy. The dagger's **Outcome Sounds** hold the two sounds. In the contact rules, the **Blocked** outcome's **Feedback Scale** sets the share of the clean hit's camera kick, contact effect and rumble, initially 0.8. Its **Knockback Scale** sets the share of its knockback, initially 0.5, and **Hitstop Scale** starts at 1. Enable **Guard Everything** on the greybox opponent to test the engineer's swings, or hold guard against its combo. |
 | A swing is deflected | The brighter ring, with the **Deflected** outcome's feedback at 1.3 and no knockback. |
 | Engineer blocks or deflects | A muted clack for a block. A brighter metal ring for a timed deflect. Press **[** during play to have the greybox opponent attack when testing defense. |

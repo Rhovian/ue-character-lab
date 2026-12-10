@@ -112,11 +112,18 @@ void UAMEWeaponStanceComponent::RequestStowForRun()
 
 void UAMEWeaponStanceComponent::ServerStowForRun_Implementation()
 {
-    if (State.bArmed && GetToggleDuration() > 0.f)
-    {
-        if (auto* ASC = UAMEAbilitySystemComponent::Find(GetOwner()))
-            ASC->TryActivateAbilityByClass(UAMEToggleWeaponStance::StaticClass());
-    }
+    if (State.bArmed) Toggle();
+}
+
+void UAMEWeaponStanceComponent::DrawForLock()
+{
+    if (!State.bArmed && State.TransitionStart < 0.) Toggle();
+}
+
+void UAMEWeaponStanceComponent::Toggle()
+{
+    auto* ASC = GetToggleDuration() > 0.f ? UAMEAbilitySystemComponent::Find(GetOwner()) : nullptr;
+    if (ASC) ASC->TryActivateAbilityByClass(UAMEToggleWeaponStance::StaticClass());
 }
 
 void UAMEWeaponStanceComponent::BeginToggle(UGameplayAbility* Ability)
@@ -209,7 +216,7 @@ bool UAMEWeaponStanceComponent::HasBlockingMontage(const UAnimInstance& Anim, bo
     // A live instance can still be starting at zero weight, so use validity rather than weight.
     return Anim.MontageInstances.ContainsByPredicate([&](const FAnimMontageInstance* Instance)
     {
-        return Instance && Instance->IsValid() && !(Melee && Melee->IsReleasedLightReaction(*Instance))
+        return Instance && Instance->IsValid() && !(Melee && Melee->IsReleasedReaction(*Instance))
             && !(bAllowFadingAttack && Instance->IsStopped() && Moveset && Moveset->IsAttackMontage(Instance->Montage)
                 && CanBlendThroughAttackFade(Instance->Montage));
     });
@@ -521,7 +528,7 @@ void UAMEWeaponStanceComponent::RefreshPresentation()
         const auto* Melee = UAMEMeleeComponent::Find(GetOwner());
         for (const FAnimMontageInstance* Instance : MainAnim->MontageInstances)
         {
-            if (!Instance || !Instance->Montage || (Melee && Melee->IsReleasedLightReaction(*Instance)))
+            if (!Instance || !Instance->Montage || (Melee && Melee->IsReleasedReaction(*Instance)))
                 continue;
             const bool bSwing = Moveset && Moveset->IsAttackMontage(Instance->Montage);
             bAttack |= bSwing;
