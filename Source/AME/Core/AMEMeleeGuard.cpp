@@ -5,6 +5,7 @@
 #include "AMEGameplayLibrary.h"
 #include "AMEGameplayTags.h"
 #include "AMEGuardOpeningEffect.h"
+#include "AMEImpactHitstopComponent.h"
 #include "Animation/AnimSequenceBase.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
@@ -111,7 +112,7 @@ void UAMEMeleeComponent::TickComponent(float DeltaTime, ELevelTick TickType, FAc
     if (Phase == EAMEGuardPhase::Loop) return;
 
     const UAnimSequenceBase* Clip = GuardClips.Get(Phase);
-    if (!Clip || (GetWorld()->GetTimeSeconds() - GuardPresentation.StartedAt) * Clip->RateScale >= Clip->GetPlayLength())
+    if (!Clip || GetGuardElapsed() * Clip->RateScale >= Clip->GetPlayLength())
         SetGuardPhase(bGuardRaised ? EAMEGuardPhase::Loop : EAMEGuardPhase::None);
 }
 
@@ -136,6 +137,18 @@ void UAMEMeleeComponent::OnRep_GuardPresentation()
     OnPresentationChanged.Broadcast();
 }
 
+double UAMEMeleeComponent::GetGuardElapsed() const
+{
+    double Elapsed = FMath::Max(0., GetPresentationTime() - GuardPresentation.StartedAt);
+    // The guard pose runs on this clock, not the mesh's, so a contact's freeze and slow stretch are taken out here.
+    if (const auto* Hitstop = GetOwner()->FindComponentByClass<UAMEImpactHitstopComponent>())
+    {
+        const double Now = GetWorld()->GetTimeSeconds();
+        Elapsed -= Hitstop->GetStalled(Now - Elapsed, Now);
+    }
+    return FMath::Max(0., Elapsed);
+}
+
 UAnimSequenceBase* UAMEMeleeComponent::GetGuardClip(float& Position, double& StartedAt, bool& bLoop) const
 {
     UAnimSequenceBase* Clip = GuardClips.Get(GuardPresentation.Phase);
@@ -143,7 +156,7 @@ UAnimSequenceBase* UAMEMeleeComponent::GetGuardClip(float& Position, double& Sta
 
     StartedAt = GuardPresentation.StartedAt;
     bLoop = GuardPresentation.Phase == EAMEGuardPhase::Loop;
-    Position = FMath::Max(0., GetPresentationTime() - StartedAt) * Clip->RateScale;
+    Position = GetGuardElapsed() * Clip->RateScale;
     if (bLoop) Position = FMath::Fmod(Position, Clip->GetPlayLength());
     return Position < Clip->GetPlayLength() ? Clip : nullptr;
 }

@@ -8,6 +8,10 @@ class UAMEContactShakePattern : public UCameraShakePattern
 {
     GENERATED_BODY()
 
+public:
+    // Degrees the field of view closes by at the start, at a shake scale of one.
+    float Punch = 0.f;
+
 private:
     FCameraShakeState State;
 

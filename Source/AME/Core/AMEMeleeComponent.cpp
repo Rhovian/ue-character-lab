@@ -241,7 +241,8 @@ bool UAMEMeleeComponent::Strike(const FAMEMeleeStrike& Strike)
     // A deflected attacker recoils where it stands.
     if (bDeflected)
         BeginReaction(Reactions ? Reactions->Deflected.Get() : nullptr, true, true, false,
-            Attacker->GetActorRotation().Yaw, nullptr);
+            Attacker->GetActorRotation().Yaw, nullptr, FAMEResolvedContact::Resolve(
+                Strike.Weapon ? Strike.Weapon : WeaponContact.Get(), Contact.Outcome, Contact.bHeavy).GetStall());
     OnStrikeResolved.Broadcast(Contact);
     return !bDeflected;
 }
@@ -260,30 +261,37 @@ void UAMEMeleeComponent::PlayContact(const FAMEMeleeContact& Contact, const FAME
     if (!IsValid(Target)) return;
     const FAMEResolvedContact Row = FAMEResolvedContact::Resolve(Weapon, Contact.Outcome, Contact.bHeavy);
     // GAS application succeeds at the practice health floor, where raw health delta can be zero.
-    const float Hitstop = FMath::Clamp(Row.HitstopSeconds, 0.f, .12f);
+    const float Hitstop = Row.HitstopSeconds;
     const auto* Override = Strike.Response ? &Strike.Response->Knockback : nullptr;
     const float Knockback = Override ? Row.KnockbackScale * FMath::Clamp(Override->DistanceCm, 0.f, 800.f)
         : FMath::Clamp(Row.KnockbackDistance, 0.f, 60.f);
-    // Replace only this source and any queued shove on the same target.
-    Target->GetCharacterMovement()->RemoveRootMotionSource(UAMEMeleeComponent::KnockbackSourceName);
-    auto& Timers = GetWorld()->GetTimerManager();
-    if (auto* Impact = Target->FindComponentByClass<UAMEImpactHitstopComponent>())
-        Timers.ClearTimer(Impact->KnockbackTimer);
-    if (Hitstop > 0.f) MulticastHitstop(Target, Hitstop);
-    if (Knockback > 0.f)
+    if (Hitstop > 0.f) MulticastHitstop(Target, Hitstop, Row.SlowDelay, Row.SlowSeconds, Row.SlowRate);
+    // A shove waits out the freeze. It replaces only this source and any queued shove on the same character.
+    const auto Shove = [this, Hitstop](ACharacter* Who, const FVector& Direction, float Distance, float Duration,
+        const FAMEKnockbackProfile* Authored)
     {
-        const float Duration = Override ? FMath::Clamp(Override->DurationSeconds, .05f, 3.f) : .12f;
-        const TWeakObjectPtr<UCurveFloat> Curve = Override ? Override->TravelCurve.Get() : nullptr;
-        const bool bAuthored = Override != nullptr;
-        const auto Apply = [Target, Direction = Contact.Travel, Knockback, Duration, Curve, bAuthored]
+        Who->GetCharacterMovement()->RemoveRootMotionSource(UAMEMeleeComponent::KnockbackSourceName);
+        auto& Timers = GetWorld()->GetTimerManager();
+        if (auto* Impact = Who->FindComponentByClass<UAMEImpactHitstopComponent>())
+            Timers.ClearTimer(Impact->KnockbackTimer);
+        if (Distance <= 0.f) return;
+        const TWeakObjectPtr<UCurveFloat> Curve = Authored ? Authored->TravelCurve.Get() : nullptr;
+        const auto Apply = [Who, Direction, Distance, Duration, Curve, bAuthored = Authored != nullptr]
         {
-            ApplyGroundedKnockback(*Target, Direction, Knockback, Duration, bAuthored, Curve.Get());
+            ApplyGroundedKnockback(*Who, Direction, Distance, Duration, bAuthored, Curve.Get());
         };
         if (Hitstop > 0.f)
         {
-            auto& Impact = UAMEImpactHitstopComponent::GetOrCreate(*Target);
-            Timers.SetTimer(Impact.KnockbackTimer, FTimerDelegate::CreateWeakLambda(Target, Apply), Hitstop, false);
+            auto& Impact = UAMEImpactHitstopComponent::GetOrCreate(*Who);
+            Timers.SetTimer(Impact.KnockbackTimer, FTimerDelegate::CreateWeakLambda(Who, Apply), Hitstop, false);
         }
         else Apply();
-    }
+    };
+    if (Knockback > 0.f || Row.SeparationDistance <= 0.f)
+        Shove(Target, Contact.Travel, Knockback, Override ? FMath::Clamp(Override->DurationSeconds, .05f, 3.f) : .12f,
+            Override);
+    else
+        Shove(Target, Contact.Travel, Row.SeparationDistance, .12f, nullptr);
+    auto* Striker = Cast<ACharacter>(GetOwner());
+    if (Striker && Row.SeparationDistance > 0.f) Shove(Striker, -Contact.Travel, Row.SeparationDistance, .12f, nullptr);
 }

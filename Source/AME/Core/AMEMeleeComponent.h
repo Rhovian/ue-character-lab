@@ -216,11 +216,14 @@ private:
     void TryRaiseGuard(double PressedAt);
     void LowerGuard();
     void SetGuardPhase(EAMEGuardPhase Phase);
+    // How far into its clip the current guard phase is.
+    double GetGuardElapsed() const;
     EAMEContactOutcome ResolveGuard(UAMEAbilitySystemComponent& Attacker, bool bHeavy, float& OutChipFraction);
     bool OpenAttacker(UAMEAbilitySystemComponent& Defender, UAMEAbilitySystemComponent& Attacker, bool bHeavy);
 
+    // Stall is the animation time a freeze takes from the clip, which the reaction then lasts longer by.
     bool BeginReaction(UAnimMontage* Clip, bool bOwnLength, bool bHeavy, bool bTurnOnImpact, float FacingYaw,
-        AActor* Attacker);
+        AActor* Attacker, float Stall = 0.f);
     void PresentReaction(ACharacter& Character, UAnimMontage& Montage);
     bool StopReactionPresentation();
     void EndHitReaction(bool bKeepFacing = false);
@@ -239,7 +242,7 @@ private:
     UFUNCTION()
     void ControllerChanged(APawn* Pawn, AController* OldController, AController* NewController);
     UFUNCTION(NetMulticast, Reliable)
-    void MulticastHitstop(ACharacter* Target, float Seconds);
+    void MulticastHitstop(ACharacter* Target, float Seconds, float SlowDelay, float SlowSeconds, float SlowRate);
     UFUNCTION(NetMulticast, Reliable)
     void MulticastContact(UAMEWeaponContact* Weapon, EAMEContactOutcome Outcome, bool bHeavy,
         FVector_NetQuantize Location, FVector_NetQuantizeNormal Normal, AActor* Defender, uint32 EventId);

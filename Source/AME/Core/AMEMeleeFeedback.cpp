@@ -21,6 +21,8 @@
 namespace
 {
     constexpr float ShakeSeconds = .14f;
+    constexpr float PunchSeconds = .3f;
+    constexpr float EffectSeconds = 2.5f;
     constexpr float SwingVolume = .4f;
     TAutoConsoleVariable<float> CameraShakeScale(TEXT("ame.Contact.CameraShakeScale"), 1.f,
         TEXT("Scale local melee contact camera shake. 0 disables it."));
@@ -79,16 +81,23 @@ FAMEResolvedContact FAMEResolvedContact::Resolve(const UAMEWeaponContact* Weapon
         Out.ShakeStrength *= Scale->FeedbackScale;
         Out.EffectScale *= Scale->FeedbackScale;
         Out.RumbleIntensity *= Scale->FeedbackScale;
-        Out.HitstopSeconds *= Scale->HitstopScale;
+        Out.HitstopSeconds = Scale->HitstopSeconds > 0.f ? Scale->HitstopSeconds
+            : Out.HitstopSeconds * Scale->HitstopScale;
+        Out.SlowDelay = FMath::Clamp(Scale->SlowDelay, 0.f, .5f);
+        Out.SlowSeconds = FMath::Clamp(Scale->SlowSeconds, 0.f, .5f);
+        Out.SlowRate = FMath::Clamp(Scale->SlowRate, .05f, 1.f);
+        Out.SeparationDistance = FMath::Clamp(Scale->SeparationDistance, 0.f, 60.f);
+        Out.CameraPunch = FMath::Clamp(Scale->CameraPunch, 0.f, 10.f);
         Out.KnockbackScale = FMath::Clamp(Scale->KnockbackScale, 0.f, 1.f);
         Out.KnockbackDistance *= Out.KnockbackScale;
     }
+    Out.HitstopSeconds = FMath::Clamp(Out.HitstopSeconds, 0.f, .12f);
     if (Weapon)
     {
         const FAMEContactSounds* Sounds = Weapon->OutcomeSounds.Find(Outcome);
         Out.Sound = Sounds ? (bHeavy ? Sounds->Heavy : Sounds->Light).Get() : nullptr;
         if (!Out.Sound) Out.Sound = (bHeavy ? Weapon->Clean.Heavy : Weapon->Clean.Light).Get();
-        Out.Effect = Weapon->ContactEffect;
+        Out.Effect = Sounds && Sounds->Effect ? Sounds->Effect.Get() : Weapon->ContactEffect.Get();
     }
     return Out;
 }
@@ -104,10 +113,11 @@ void UAMEMeleeComponent::MulticastSwing_Implementation(UAMEWeaponContact* Weapon
     if (Weapon && GetNetMode() != NM_DedicatedServer) PlaySound(this, Weapon->SwingSound, Location, SwingVolume);
 }
 
-void UAMEMeleeComponent::MulticastHitstop_Implementation(ACharacter* Target, float Seconds)
+void UAMEMeleeComponent::MulticastHitstop_Implementation(ACharacter* Target, float Seconds, float SlowDelay,
+    float SlowSeconds, float SlowRate)
 {
-    if (auto* Attacker = Cast<ACharacter>(GetOwner())) UAMEImpactHitstopComponent::Pause(*Attacker, Seconds);
-    if (IsValid(Target)) UAMEImpactHitstopComponent::Pause(*Target, Seconds);
+    for (ACharacter* Each : { Cast<ACharacter>(GetOwner()), Target })
+        if (IsValid(Each)) UAMEImpactHitstopComponent::Pause(*Each, Seconds, SlowDelay, SlowSeconds, SlowRate);
 }
 
 void UAMEMeleeComponent::MulticastContact_Implementation(UAMEWeaponContact* Weapon, EAMEContactOutcome Outcome,
@@ -130,7 +140,7 @@ void UAMEMeleeComponent::MulticastContact_Implementation(UAMEWeaponContact* Weap
             // UE 5.8 Niagara auto-destroys on completion. Cap the lifetime of misconfigured looping assets.
             FTimerHandle Lifetime;
             GetWorld()->GetTimerManager().SetTimer(Lifetime, FTimerDelegate::CreateWeakLambda(
-                Effect, [Effect] { Effect->DestroyComponent(); }), .65f, false);
+                Effect, [Effect] { Effect->DestroyComponent(); }), EffectSeconds, false);
         }
     }
 
@@ -146,7 +156,12 @@ void UAMEMeleeComponent::MulticastContact_Implementation(UAMEWeaponContact* Weap
 
         // UE 5.8 GameplayCamerasPlayerCameraManager applies standard camera modifiers to its evaluated view.
         if (Strength > 0.f && Player->PlayerCameraManager)
-            Player->PlayerCameraManager->StartCameraShake(UAMEContactShake::StaticClass(), Strength);
+        {
+            auto* Shake = Player->PlayerCameraManager->StartCameraShake(UAMEContactShake::StaticClass(), Strength);
+            // The shake's scale applies to its field of view too. Divide it out so the punch stays in degrees.
+            if (auto* Pattern = Shake ? Cast<UAMEContactShakePattern>(Shake->GetRootShakePattern()) : nullptr)
+                Pattern->Punch = Row.CameraPunch / Strength;
+        }
         if (Rumble > 0.f && Player->bForceFeedbackEnabled && Player->ForceFeedbackScale > 0.f)
         {
             constexpr float PulseSeconds = .065f;
@@ -163,7 +178,7 @@ UAMEContactShake::UAMEContactShake(const FObjectInitializer& ObjectInitializer)
 
 void UAMEContactShakePattern::GetShakePatternInfoImpl(FCameraShakeInfo& OutInfo) const
 {
-    OutInfo.Duration = ShakeSeconds;
+    OutInfo.Duration = PunchSeconds;
 }
 
 void UAMEContactShakePattern::UpdateShakePatternImpl(const FCameraShakePatternUpdateParams& Params,
@@ -173,6 +188,8 @@ void UAMEContactShakePattern::UpdateShakePatternImpl(const FCameraShakePatternUp
     const float Progress = FMath::Clamp(State.GetElapsedTime() / ShakeSeconds, 0.f, 1.f);
     const float Kick = FMath::Sin(2.f * UE_PI * Progress) * FMath::Square(1.f - Progress);
     OutResult.Rotation = FRotator(1.1f * Kick, .25f * Kick, -.15f * Kick);
+    // The view closes at once and eases back after the kick has settled.
+    OutResult.FOV = -Punch * FMath::Square(1.f - FMath::Clamp(State.GetElapsedTime() / PunchSeconds, 0.f, 1.f));
 }
 
 UAMEImpactHitstopComponent& UAMEImpactHitstopComponent::GetOrCreate(ACharacter& Character)
@@ -186,27 +203,53 @@ UAMEImpactHitstopComponent& UAMEImpactHitstopComponent::GetOrCreate(ACharacter& 
     return *Hitstop;
 }
 
-void UAMEImpactHitstopComponent::Pause(ACharacter& Character, float Seconds)
+void UAMEImpactHitstopComponent::Pause(ACharacter& Character, float Seconds, float SlowDelay, float SlowSeconds,
+    float SlowRate)
 {
     auto* Hitstop = &GetOrCreate(Character);
-    auto& Timers = Character.GetWorld()->GetTimerManager();
-    auto* Mesh = Character.GetMesh();
+    const double Now = Character.GetWorld()->GetTimeSeconds();
     if (!Hitstop->PausedMesh.IsValid())
     {
-        Hitstop->PausedMesh = Mesh;
-        Hitstop->PreviousRate = Mesh->GlobalAnimRateScale;
-        // UE 5.8 USkeletalMeshComponent::TickAnimInstances scales pose clocks, including montage root-motion time.
-        Mesh->GlobalAnimRateScale = 0.f;
+        Hitstop->PausedMesh = Character.GetMesh();
+        Hitstop->Rate = Hitstop->PreviousRate = Character.GetMesh()->GlobalAnimRateScale;
     }
-    const float Remaining = Timers.GetTimerRemaining(Hitstop->ResumeTimer);
-    Timers.SetTimer(Hitstop->ResumeTimer, Hitstop, &ThisClass::Resume, FMath::Max(Seconds, Remaining), false);
+    // A freeze already running is extended. Any other starts a new one.
+    if (Now >= Hitstop->FreezeEnd) Hitstop->FreezeStart = Now;
+    Hitstop->FreezeEnd = FMath::Max(Hitstop->FreezeEnd, Now + Seconds);
+    if (SlowSeconds > 0.f)
+    {
+        Hitstop->SlowStart = Hitstop->FreezeEnd + SlowDelay;
+        Hitstop->SlowEnd = Hitstop->SlowStart + SlowSeconds;
+        Hitstop->SlowRate = SlowRate;
+    }
+    Hitstop->Advance();
 }
 
-void UAMEImpactHitstopComponent::Resume()
+void UAMEImpactHitstopComponent::Advance()
 {
-    if (auto* Mesh = PausedMesh.Get(); Mesh && Mesh->GlobalAnimRateScale == 0.f)
-        Mesh->GlobalAnimRateScale = PreviousRate;
-    PausedMesh.Reset();
+    // Timers land a hair late, never early. The margin keeps a boundary from being read as still ahead.
+    const double Now = GetWorld()->GetTimeSeconds() + 1e-3;
+    const float Scale = Now < FreezeEnd ? 0.f : Now >= SlowStart && Now < SlowEnd ? SlowRate : 1.f;
+    double Next = TNumericLimits<double>::Max();
+    for (const double Boundary : { FreezeEnd, SlowStart, SlowEnd })
+        if (Boundary > Now) Next = FMath::Min(Next, Boundary);
+    // UE 5.8 USkeletalMeshComponent::TickAnimInstances scales pose clocks, including montage root-motion time.
+    // Only a rate this lease set is this lease's to change.
+    if (auto* Mesh = PausedMesh.Get(); Mesh && Mesh->GlobalAnimRateScale == Rate)
+        Mesh->GlobalAnimRateScale = Rate = PreviousRate * Scale;
+    if (Next < TNumericLimits<double>::Max())
+        GetWorld()->GetTimerManager().SetTimer(ResumeTimer, this, &ThisClass::Advance, Next - Now + 1e-3, false);
+    else
+        PausedMesh.Reset();
+}
+
+double UAMEImpactHitstopComponent::GetStalled(double Since, double Now) const
+{
+    const auto Overlap = [Since, Now](double Start, double End)
+    {
+        return FMath::Max(0., FMath::Min(Now, End) - FMath::Max(Since, Start));
+    };
+    return Overlap(FreezeStart, FreezeEnd) + Overlap(SlowStart, SlowEnd) * (1. - SlowRate);
 }
 
 void UAMEImpactHitstopComponent::EndPlay(const EEndPlayReason::Type Reason)
@@ -216,6 +259,7 @@ void UAMEImpactHitstopComponent::EndPlay(const EEndPlayReason::Type Reason)
         GetWorld()->GetTimerManager().ClearTimer(ResumeTimer);
         GetWorld()->GetTimerManager().ClearTimer(KnockbackTimer);
     }
-    Resume();
+    if (auto* Mesh = PausedMesh.Get(); Mesh && Mesh->GlobalAnimRateScale == Rate) Mesh->GlobalAnimRateScale = PreviousRate;
+    PausedMesh.Reset();
     Super::EndPlay(Reason);
 }

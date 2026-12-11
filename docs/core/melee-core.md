@@ -63,7 +63,16 @@ Contact feel is the project's, not a weapon's. `UAMEContactRules` holds it: **Li
 
 An outcome without an entry plays the full clean contact. A new outcome therefore starts with every layer and is tuned down from there.
 
-`UAMEWeaponContact` holds only what belongs to a weapon: its clean sounds, a sound per outcome where it differs, its contact effect and its swing sound. `/Game/AME/Combat/Data/DA_DaggerContact` is the dagger's. A weapon with no outcome sound plays its clean sound, and a strike with no weapon asset still gets the full feel in silence. A weapon can name its own rules in **Rules Override** when it must feel different.
+An outcome can also add what a clean contact lacks. Each of these is off at zero:
+
+- **Hitstop Seconds** is the outcome's own freeze whatever the strike's weight, up to 0.12 s. It replaces the scaled one.
+- **Slow Seconds** and **Slow Rate** play the two characters at that rate for that long, starting **Slow Delay** after the freeze ends. The delay lets the reaction get moving first: a slow stretch on a body that has not yet reacted reads as a late reaction. Nobody else slows, so it holds in a fight with more than two.
+- **Separation Distance** slides each of the two that far from the other once the freeze ends.
+- **Camera Punch** closes the local camera's field of view by that many degrees at contact and eases it back over 0.3 s.
+
+The freeze and the slow stretch take animation time from both characters. A deflected attacker's recoil lasts longer by that time, so its clip still plays in full and the opening it gives is not shortened. The guard pose runs on the melee component's clock, not the mesh's, and takes the same time out, so a guarding character's arms hold and slow with its body.
+
+`UAMEWeaponContact` holds only what belongs to a weapon: its clean sounds, a sound and an effect per outcome where they differ, its contact effect and its swing sound. `/Game/AME/Combat/Data/DA_DaggerContact` is the dagger's. A weapon with no outcome sound plays its clean sound, and a strike with no weapon asset still gets the full feel in silence. A weapon can name its own rules in **Rules Override** when it must feel different.
 
 A melee component names what its owner strikes with in **Weapon Contact**. The engineer's comes from the equipped stance's moveset, as do its **Guard** tuning and **Guard Clips**. Its **Reactions** are set on the component in `BP_Engineer_CMC`.
 

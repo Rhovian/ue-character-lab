@@ -117,7 +117,7 @@ void UAMEMeleeComponent::Struck(const FAMEMeleeContact& Contact)
 }
 
 bool UAMEMeleeComponent::BeginReaction(UAnimMontage* Clip, bool bOwnLength, bool bHeavy, bool bTurnOnImpact,
-    float FacingYaw, AActor* Attacker)
+    float FacingYaw, AActor* Attacker, float Stall)
 {
     auto* Character = Cast<ACharacter>(GetOwner());
     const auto* ASC = UAMEAbilitySystemComponent::Find(Character);
@@ -152,8 +152,8 @@ bool UAMEMeleeComponent::BeginReaction(UAnimMontage* Clip, bool bOwnLength, bool
     const auto& Rules = UAMECombatSettings::GetContactRules();
     const float Seconds = bHeavy ? Rules.HeavyReactionSeconds : Rules.LightReactionSeconds;
     HitReaction.StartedAt = GetWorld()->GetTimeSeconds();
-    HitReaction.Duration = FullDuration;
-    HitReaction.Commit = !bGuardEndsReaction || Seconds <= 0.f ? FullDuration
+    HitReaction.Duration = FullDuration + Stall;
+    HitReaction.Commit = !bGuardEndsReaction || Seconds <= 0.f ? HitReaction.Duration
         : FMath::Min(FullDuration, FMath::Max(.01f, Seconds));
     HitReaction.bHeavy = bHeavy;
     HitReaction.bTurnOnImpact = bTurnOnImpact;

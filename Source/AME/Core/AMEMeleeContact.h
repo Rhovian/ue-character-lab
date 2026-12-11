@@ -269,6 +269,34 @@ struct FAMEContactOutcomeScale
 
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Contact", meta = (ClampMin = "0", ClampMax = "1"))
     float KnockbackScale = 1.f;
+
+    // When positive, this outcome's freeze whatever the strike's weight, in place of the scaled one.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Contact",
+        meta = (ClampMin = "0", ClampMax = "0.12", Units = "s"))
+    float HitstopSeconds = 0.f;
+
+    // The slow stretch waits this long after the freeze, so the reaction is already moving when it begins.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Contact",
+        meta = (ClampMin = "0", ClampMax = "0.5", Units = "s"))
+    float SlowDelay = 0.f;
+
+    // The two characters animate at Slow Rate for this long. Nobody else slows.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Contact",
+        meta = (ClampMin = "0", ClampMax = "0.5", Units = "s"))
+    float SlowSeconds = 0.f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Contact", meta = (ClampMin = "0.05", ClampMax = "1"))
+    float SlowRate = .25f;
+
+    // How far each of the two slides from the other once the freeze ends.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Contact",
+        meta = (ClampMin = "0", ClampMax = "60", Units = "cm"))
+    float SeparationDistance = 0.f;
+
+    // How far the local camera's field of view closes on the contact before easing back.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Contact",
+        meta = (ClampMin = "0", ClampMax = "10", Units = "deg"))
+    float CameraPunch = 0.f;
 };
 
 // The project's contact feel, shared by every weapon and character. An outcome without an entry plays the
@@ -314,6 +342,10 @@ struct FAMEContactSounds
 
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Contact")
     TObjectPtr<USoundBase> Heavy;
+
+    // This outcome's own contact effect. Empty plays the weapon's.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Contact")
+    TObjectPtr<UNiagaraSystem> Effect;
 };
 
 // What one weapon sounds and looks like on contact. The feel comes from the contact rules.
@@ -352,6 +384,14 @@ struct FAMEResolvedContact
     float HitstopSeconds = 0.f;
     float KnockbackDistance = 0.f;
     float KnockbackScale = 1.f;
+    float SlowDelay = 0.f;
+    float SlowSeconds = 0.f;
+    float SlowRate = 1.f;
+    float SeparationDistance = 0.f;
+    float CameraPunch = 0.f;
+
+    // The animation time the freeze and the slow stretch take from both characters.
+    float GetStall() const { return HitstopSeconds + SlowSeconds * (1.f - SlowRate); }
 
     static AME_API FAMEResolvedContact Resolve(const UAMEWeaponContact* Weapon, EAMEContactOutcome Outcome, bool bHeavy);
 };
