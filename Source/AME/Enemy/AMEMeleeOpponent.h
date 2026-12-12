@@ -27,7 +27,7 @@ enum class EAMEOpponentPose : uint8
 };
 
 // The practice switches, placed on an opponent and switchable for every opponent during play.
-enum class EAMEOpponentDrill : uint8 { Engage, Guard, Count };
+enum class EAMEOpponentDrill : uint8 { Engage, Guard, Parry, Count };
 
 // Which weight its attack presses are.
 UENUM()
@@ -53,6 +53,8 @@ public:
     virtual AActor* GetLockedTarget() const override { return FindPlayer(AcquisitionRadius); }
     static void SwitchDrill(UWorld* World, EAMEOpponentDrill Switch, const TArray<FString>& Args);
     static void SwitchAttacks(UWorld* World, const TArray<FString>& Args);
+    // The practice switches as the screen shows them, or nothing without an opponent in the world.
+    static FString DescribeDrill(UWorld* World);
 
 protected:
     virtual void BeginPlay() override;
@@ -116,7 +118,7 @@ private:
     UPROPERTY(EditDefaultsOnly, Category="Enemy|Animation", meta=(ClampMin="0", ClampMax="1", Units="s"))
     float ActionBlendSeconds = .07f;
 
-    // The starting practice switches. During play, [ and ] or the AME.Opponent.Engage and Guard console
+    // The starting practice switches. During play, [ ] and ' or the AME.Opponent.Engage, Guard and Parry console
     // commands switch them for every opponent, and the choice lasts until the editor closes.
     // Off leaves a stationary target to practice hits against.
     UPROPERTY(EditAnywhere, Category="Enemy|Exchange")
@@ -125,6 +127,10 @@ private:
     // Holds guard except while swinging, reacting or opened to a counter. Guarded hits deal chip only.
     UPROPERTY(EditAnywhere, Category="Enemy|Exchange")
     bool bGuardEverything = false;
+
+    // Holds guard the same way and deflects every strike it guards, whenever the guard went up.
+    UPROPERTY(EditAnywhere, Category="Enemy|Exchange")
+    bool bParryEverything = false;
 
     UPROPERTY(EditDefaultsOnly, Category="Enemy|Exchange", meta=(ClampMin="1", Units="cm"))
     float AcquisitionRadius = 650.f;

@@ -9,6 +9,8 @@
 #include "AMEImpactHitstopComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "PhysicsEngine/PhysicsAsset.h"
+#include "PhysicsEngine/SkeletalBodySetup.h"
 #include "Curves/CurveFloat.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
@@ -250,6 +252,73 @@ bool UAMEMeleeComponent::Strike(const FAMEMeleeStrike& Strike)
     return !bDeflected;
 }
 
+namespace
+{
+    // The point on a character's visible body nearest a blade, measured against the collision bodies of every
+    // visible skeletal mesh on it and on the actors attached to it: each body's capsules and spheres at its bone's
+    // pose, and a box as a capsule along its longest side. Nothing here needs the meshes to collide.
+    bool FindBodyPoint(const AActor& Target, const FVector& BladeStart, const FVector& BladeEnd, FVector& OutOnBlade,
+        FVector& OutPoint)
+    {
+        TArray<AActor*> Actors{ const_cast<AActor*>(&Target) };
+        Target.GetAttachedActors(Actors, false, true);
+        double Nearest = TNumericLimits<double>::Max();
+        const auto Measure = [&](const FVector& A, const FVector& B, double Radius)
+        {
+            FVector OnBlade, OnAxis;
+            FMath::SegmentDistToSegmentSafe(BladeStart, BladeEnd, A, B, OnBlade, OnAxis);
+            const FVector Out = OnBlade - OnAxis;
+            const double Gap = Out.Size() - Radius;
+            if (Gap >= Nearest) return;
+            Nearest = Gap;
+            OutOnBlade = OnBlade;
+            // A blade through the middle of a body leaves no way out of it: its surface faces the blade's base.
+            const FVector Way = Out.IsNearlyZero(1.) ? (BladeStart - OnAxis).GetSafeNormal() : Out.GetSafeNormal();
+            OutPoint = OnAxis + Way * Radius;
+        };
+        for (const AActor* Actor : Actors)
+        {
+            TInlineComponentArray<USkeletalMeshComponent*> Meshes(Actor);
+            for (const USkeletalMeshComponent* Mesh : Meshes)
+            {
+                const UPhysicsAsset* Bodies = Mesh->IsVisible() ? Mesh->GetPhysicsAsset() : nullptr;
+                if (!Bodies) continue;
+                for (const USkeletalBodySetup* Body : Bodies->SkeletalBodySetups)
+                {
+                    if (!Body || Mesh->GetBoneIndex(Body->BoneName) == INDEX_NONE) continue;
+                    const FTransform Bone = Mesh->GetSocketTransform(Body->BoneName);
+                    const double Scale = Bone.GetScale3D().GetAbsMax();
+                    for (const FKSphylElem& Each : Body->AggGeom.SphylElems)
+                    {
+                        const FVector Half = Each.Rotation.RotateVector(FVector::UpVector) * (.5 * Each.Length);
+                        Measure(Bone.TransformPosition(Each.Center - Half), Bone.TransformPosition(Each.Center + Half),
+                            Each.Radius * Scale);
+                    }
+                    for (const FKSphereElem& Each : Body->AggGeom.SphereElems)
+                    {
+                        const FVector Center = Bone.TransformPosition(Each.Center);
+                        Measure(Center, Center, Each.Radius * Scale);
+                    }
+                    for (const FKBoxElem& Each : Body->AggGeom.BoxElems)
+                    {
+                        FVector Sides(Each.X, Each.Y, Each.Z);
+                        const int32 Long = Sides.X >= Sides.Y ? (Sides.X >= Sides.Z ? 0 : 2) : (Sides.Y >= Sides.Z ? 1 : 2);
+                        const double Length = Sides[Long];
+                        Sides[Long] = 0.;
+                        const double Radius = .25 * (Sides.X + Sides.Y + Sides.Z);
+                        FVector Axis = FVector::ZeroVector;
+                        Axis[Long] = FMath::Max(.5 * Length - Radius, 0.);
+                        const FVector Half = Each.Rotation.RotateVector(Axis);
+                        Measure(Bone.TransformPosition(Each.Center - Half), Bone.TransformPosition(Each.Center + Half),
+                            Radius * Scale);
+                    }
+                }
+            }
+        }
+        return Nearest < TNumericLimits<double>::Max();
+    }
+}
+
 FVector UAMEMeleeComponent::FindContactPoint(const FAMEMeleeContact& Contact, const FHitResult& Hit, FVector& OutNormal)
 {
     const auto* Target = Cast<ACharacter>(Contact.Defender);
@@ -277,9 +346,17 @@ FVector UAMEMeleeComponent::FindContactPoint(const FAMEMeleeContact& Contact, co
             }
         }
     }
+    if (Nearest == TNumericLimits<double>::Max() && FindBodyPoint(*Target, Hit.TraceStart, Hit.TraceEnd, OnBlade, Point))
+    {
+        // What a struck body throws off goes back along the weapon toward its wielder, not at the nearest part
+        // of a blade that may still be above it.
+        Nearest = 0.;
+        OnBlade = Hit.TraceStart;
+    }
     if (Nearest == TNumericLimits<double>::Max())
     {
-        // The body is a column up the middle of the capsule, a share of its radius thick.
+        // Without a visible body to measure, it is a column up the middle of the capsule, a share of its radius
+        // thick.
         constexpr float BodyShare = .4f;
         const auto* Capsule = Target->GetCapsuleComponent();
         const FVector Half(0., 0., Capsule->GetScaledCapsuleHalfHeight() - Capsule->GetScaledCapsuleRadius());

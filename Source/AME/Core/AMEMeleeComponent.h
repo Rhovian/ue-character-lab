@@ -132,6 +132,8 @@ public:
 
     // Authority only. A player's input or an AI's intent to guard. A press during a light reaction follows it.
     void SetGuardHeld(bool bHeld);
+    // A practice switch: this guard deflects every contact it covers, however long it has been up.
+    void SetDeflectsEverything(bool bDeflects) { bDeflectsEverything = bDeflects; }
     void CancelGuard(bool bPlayEnd = false);
     bool IsGuardRaised() const { return bGuardRaised; }
     bool GuardCovers(const AActor* Attacker) const;
@@ -181,6 +183,7 @@ protected:
 private:
     bool bGuardRaised = false;
     bool bDeflectAvailable = false;
+    bool bDeflectsEverything = false;
     bool bReportedGuardClips = false;
     double GuardRaisedAt = 0.;
     // When a guard press can next deflect.

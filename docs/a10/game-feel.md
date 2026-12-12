@@ -4,7 +4,7 @@
 
 Move to walk. Hold either Shift key to jog and release it to walk again. For a run, tap Shift briefly and press it a second time within 0.28 seconds. You can release Shift once moving. Stopping movement ends the run. With daggers drawn, running requests a sheath and the sprint gait takes over once the weapons are stowed.
 
-In free movement the engineer faces the direction of travel. Press Q with a target in view to lock on; attacks start only while locked. Walking and jogging now strafe around that target. Double-tap Shift to break lock and run freely, or press Q again to unlock at the current walk or jog. Locking on during a run returns to a strafe walk, or a strafe jog if Shift is held.
+In free movement the engineer faces the direction of travel. Press Q with a target in view to lock on; attacks start only while locked. Walking and jogging now strafe around that target. Double-tap Shift to break lock and run freely, or press Q again to unlock at the current walk or jog and put the daggers away. A swing or a reaction in play finishes first, and a second Q before they are away locks again with them drawn. A lock lost to range, sight or a defeated target leaves them drawn. Locking on during a run returns to a strafe walk, or a strafe jog if Shift is held.
 
 Drawing the daggers leads to the original authored ready idle, `TwinDaggers_Idle`. **Use Full Body Armed Idle** is enabled and **Armed Idle Weight** is 1.0. The separate standing leg and forward-walk-arm overrides are disabled.
 
@@ -71,7 +71,7 @@ AME plays impact presentation after gameplay confirms the outcome. ACF's collisi
 
 ## Contact effect and rumble
 
-`NS_DaggerContact` is an editable Niagara system in `/Game/AME/Combat/FX`. A contact spawns one short fan of seven sprites at the contact point, facing back at the blade. The point is on the defender's body where the blade came nearest for a clean hit, and on the defender's guarding blade for a block or a deflect. The dagger asset holds the system reference and its **Contact Effect Size**, 4, which fits this asset; an outcome's own effect has its own **Effect Size**. The contact rules hold the light and heavy scale on top of that. Light uses 0.8 scale and heavy uses 1.2. The sprite lifetimes range from 85 to 150 ms. Its project material, `M_DaggerContact`, compensates for camera exposure to keep the small flecks visible under the greybox sun. The camera, sound, hitstop and shove are tuned separately.
+A contact's effects spawn at the contact point and throw off it: back along the weapon toward its wielder for a hit on a body, and at the attacking blade for a block or a deflect. A clean hit's point is where the blade meets the body: the nearest point on the collision bodies of the defender's visible meshes, each at its bone's pose, so it lands on the limb or torso that was struck. A block's or a deflect's point is where the blades meet, on the defender's guarding blade. The effects come from the Niagara VFX pack. A hit plays `NS_Blood_Splat_Cone` and `NS_Blood_Splat_2D`; a kick plays `NS_Impact_Fabric`; a block plays a metal impact, a default impact, `NS_Sparks_05` and `NS_Flare_02`; a deflect plays the same two impacts with blue sparks and `NS_Flare_01`. The two impacts and the blue sparks are project copies in `/Game/AME/Combat/FX` (`NS_Dagger_ImpactMetal`, `NS_Dagger_ImpactDefault`, `NS_Dagger_SparksBlue`) with the pack's smoke and debris emitters removed. `NS_DaggerContact` and `NS_DaggerDeflect` are no longer used. The dagger asset holds its **Contact Effects**, a list played together, each with its own **Size**, **Rotation** and **Seconds**; the one there now is at size 4, which fits that asset. An outcome's own **Effects** list replaces it for that outcome. The contact rules hold the light and heavy scale on top of that. Light uses 0.8 scale and heavy uses 1.2. The sprite lifetimes range from 85 to 150 ms. Its project material, `M_DaggerContact`, compensates for camera exposure to keep the small flecks visible under the greybox sun. The camera, sound, hitstop and shove are tuned separately.
 
 **Rumble Intensity** in the contact rules controls a 65 ms pulse on the local player's controller, for the attacker and the defender alike. A light contact starts at 0.18 intensity and a heavy at 0.32. A block scales that by 0.8 and a timed deflect by 1.3. The player's force-feedback setting applies. Those are provisional levels for a physical controller playtest.
 
@@ -81,6 +81,21 @@ AME plays impact presentation after gameplay confirms the outcome. ACF's collisi
 2. Chain the three lights, then compare the standing and forward jogging heavies. Watch for an accent that hangs over the following strike, shake that loses the target, or a shove that puts the next strike out of reach.
 3. In the PIE console, set `ame.Contact.VFXScale 0` to isolate the sound and camera. Set `ame.Contact.CameraShakeScale 0`, `ame.Contact.ForceFeedbackScale 0`, `ame.Contact.SoundScale 0`, `ame.Contact.TrailScale 0` or `ame.Contact.HitstopScale 0` to isolate individual layers. These settings default to `1`. Restore each after comparison.
 4. With a controller, compare a light to a heavy. For defense, press **[** during play so the opponent attacks. Hold guard for the block, then time a fresh guard press for a deflect. Compare the two pulses against their sounds. Turn **Engage Players** off again for stationary practice.
+
+## Combat tuning panel
+
+**Window > Combat Tuning** (or the `AME.Tune.Panel` console command) opens a dockable panel for judging contacts during a play session. Press **;** during play to free the mouse for the panel while the game keeps its keys, and **;** again to give the mouse back. Playing in a separate window beside the editor also works.
+
+| Part | What it does | Key during play |
+| --- | --- | --- |
+| Pause / resume | Pauses and resumes the game. | **P** |
+| Step a frame | While paused, runs one frame. | |
+| 1 x, 0.5 x, 0.25 x, 0.1 x | Sets how fast the game runs. The key steps through them. | **O** |
+| Attacks you, Attack type, Guards, Nobody defeated | The opponent's existing practice switches. | **[** **=** **]** **\\** |
+| Parries | The opponent holds guard and deflects every strike it guards, whenever the guard went up, so the parry plays on demand. | **'** |
+| Sounds, effects and feel | Shows a weapon's contact asset or the contact rules for editing in place. A contact reads them as it lands, so a change shows on the next one. Save the asset afterwards as usual; the editor does not save during play. | |
+
+The keys run the `AME.Tune.Pause`, `AME.Tune.Speed`, `AME.Tune.Mouse` and `AME.Opponent.Parry` console commands; `AME.Tune.Step` is the panel's frame step. A practice switch lasts until the editor closes.
 
 ## Capturing an exchange
 

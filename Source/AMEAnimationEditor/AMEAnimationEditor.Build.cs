@@ -9,7 +9,8 @@ public class AMEAnimationEditor : ModuleRules
         PrivateDependencyModuleNames.AddRange(new[]
         {
             "AME", "Core", "CoreUObject", "EditorFramework", "Engine", "GameplayAbilities", "InputCore",
-            "IKRigEditor", "PropertyEditor", "LevelEditor", "Persona", "Slate", "SlateCore", "ToolMenus", "UnrealEd"
+            "IKRigEditor", "PropertyEditor", "LevelEditor", "Persona", "Slate", "SlateCore", "ToolMenus", "UnrealEd",
+            "AssetRegistry", "WorkspaceMenuStructure"
         });
     }
 }

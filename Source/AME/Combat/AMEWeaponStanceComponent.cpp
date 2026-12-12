@@ -115,9 +115,23 @@ void UAMEWeaponStanceComponent::ServerStowForRun_Implementation()
     if (State.bArmed) Toggle();
 }
 
-void UAMEWeaponStanceComponent::DrawForLock()
+void UAMEWeaponStanceComponent::SeekArmed(bool bArmed)
 {
-    if (!State.bArmed && State.TransitionStart < 0.) Toggle();
+    bSeekArmed = bArmed;
+    StepSeek();
+}
+
+void UAMEWeaponStanceComponent::StepSeek()
+{
+    FTimerManager& Timers = GetWorld()->GetTimerManager();
+    const bool bSettled = State.TransitionStart < 0.;
+    if (bSettled && State.bArmed == bSeekArmed)
+    {
+        Timers.ClearTimer(SeekTimer);
+        return;
+    }
+    if (bSettled) Toggle();
+    if (!Timers.IsTimerActive(SeekTimer)) Timers.SetTimer(SeekTimer, this, &ThisClass::StepSeek, .1f, true);
 }
 
 void UAMEWeaponStanceComponent::Toggle()

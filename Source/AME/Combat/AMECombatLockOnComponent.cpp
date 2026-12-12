@@ -185,6 +185,7 @@ void UAMECombatLockOnComponent::ServerToggleLockOn_Implementation(APawn* Candida
     if (LockedTarget)
     {
         SetLockedTarget(nullptr);
+        if (auto* Stance = Character->FindComponentByClass<UAMEWeaponStanceComponent>()) Stance->SeekArmed(false);
         return;
     }
 
@@ -203,7 +204,7 @@ void UAMECombatLockOnComponent::SetLockedTarget(APawn* Target)
     OnRep_LockedTarget();
     GetOwner()->ForceNetUpdate();
     auto* Stance = Target ? GetOwner()->FindComponentByClass<UAMEWeaponStanceComponent>() : nullptr;
-    if (Stance) Stance->DrawForLock();
+    if (Stance) Stance->SeekArmed(true);
 }
 
 void UAMECombatLockOnComponent::OnRep_LockedTarget()

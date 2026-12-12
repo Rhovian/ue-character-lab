@@ -1,4 +1,5 @@
 #include "AbilitySystemComponent.h"
+#include "AMECombatTuningPanel.h"
 #include "AMEEquippedGripPanel.h"
 #include "Animation/AnimMontage.h"
 #include "Camera/CameraActor.h"
@@ -633,12 +634,14 @@ public:
                 FGlobalTabmanager::Get()->TryInvokeTab(TabName);
                 if (const auto Workbench = OpenWorkbench.Pin()) Workbench->PlayDraft();
             }), ECVF_Default);
+        RegisterAMECombatTuningPanel();
     }
 
     void ShutdownModule() override
     {
         if (PlayDraftCommand) IConsoleManager::Get().UnregisterConsoleObject(PlayDraftCommand);
         CloseAMEEquippedGripPanel();
+        UnregisterAMECombatTuningPanel();
         UToolMenus::UnRegisterStartupCallback(this);
         UToolMenus::UnregisterOwner(this);
         if (const auto Tab = OpenTab.Pin()) Tab->RequestCloseTab();

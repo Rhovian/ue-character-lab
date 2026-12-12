@@ -187,7 +187,8 @@ EAMEContactOutcome UAMEMeleeComponent::ResolveGuard(
 
     OutChipFraction = FMath::Clamp(Guard.ChipFraction, 0.f, 1.f);
     const double HeldFor = GetWorld()->GetTimeSeconds() - GuardRaisedAt;
-    const bool bInDeflectWindow = bDeflectAvailable && HeldFor <= FMath::Min(Guard.DeflectWindow, .5f);
+    const bool bInDeflectWindow = bDeflectsEverything
+        || (bDeflectAvailable && HeldFor <= FMath::Min(Guard.DeflectWindow, .5f));
     bDeflectAvailable = false;
     if (!bInDeflectWindow || !OpenAttacker(*Defender, Attacker, bHeavy)) return EAMEContactOutcome::Blocked;
     DeflectReadyAt = 0.;

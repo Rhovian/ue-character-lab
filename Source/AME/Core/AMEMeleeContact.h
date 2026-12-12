@@ -333,6 +333,29 @@ public:
     float RecoveryTurnSeconds = .24f;
 };
 
+// One effect of a contact.
+USTRUCT(BlueprintType)
+struct FAMEContactEffect
+{
+    GENERATED_BODY()
+
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Contact")
+    TObjectPtr<UNiagaraSystem> Effect;
+
+    // How large the effect is drawn, to fit the asset. The contact rules scale it further.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Contact", meta = (ClampMin = "0.1", ClampMax = "20"))
+    float Size = 1.f;
+
+    // Turns the effect within the contact's frame, whose Z axis points off the struck surface: back along the
+    // weapon toward its wielder for a hit on a body, and at the attacking blade for a block or a deflect.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Contact")
+    FRotator Rotation = FRotator::ZeroRotator;
+
+    // The effect stops emitting after this long, for one that loops or runs on. Zero plays it through.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Contact", meta = (ClampMin = "0", ClampMax = "2.5", Units = "s"))
+    float Seconds = 0.f;
+};
+
 USTRUCT(BlueprintType)
 struct FAMEContactSounds
 {
@@ -344,13 +367,9 @@ struct FAMEContactSounds
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Contact")
     TObjectPtr<USoundBase> Heavy;
 
-    // This outcome's own contact effect. Empty plays the weapon's.
+    // This outcome's own contact effects, all played together. Empty plays the weapon's.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Contact")
-    TObjectPtr<UNiagaraSystem> Effect;
-
-    // How large this outcome's own effect is drawn, to fit the asset. The contact rules scale it further.
-    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Contact", meta = (ClampMin = "0.1", ClampMax = "20"))
-    float EffectSize = 1.f;
+    TArray<FAMEContactEffect> Effects;
 };
 
 // What one weapon sounds and looks like on contact. The feel comes from the contact rules.
@@ -367,12 +386,9 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Weapon")
     TMap<EAMEContactOutcome, FAMEContactSounds> OutcomeSounds;
 
+    // The effects of a contact, all played together, for an outcome that names none of its own.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Weapon")
-    TObjectPtr<UNiagaraSystem> ContactEffect;
-
-    // How large the contact effect is drawn, to fit the asset. The contact rules scale it further.
-    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Weapon", meta = (ClampMin = "0.1", ClampMax = "20"))
-    float ContactEffectSize = 1.f;
+    TArray<FAMEContactEffect> ContactEffects;
 
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Weapon")
     TObjectPtr<USoundBase> SwingSound;
@@ -405,9 +421,7 @@ public:
 struct FAMEResolvedContact
 {
     USoundBase* Sound = nullptr;
-    UNiagaraSystem* Effect = nullptr;
-    // The effect asset's own size, apart from the feel's scale.
-    float EffectSize = 1.f;
+    TArray<FAMEContactEffect> Effects;
     float ShakeStrength = 0.f;
     float EffectScale = 0.f;
     float RumbleIntensity = 0.f;

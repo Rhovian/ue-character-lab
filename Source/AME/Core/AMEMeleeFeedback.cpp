@@ -104,9 +104,7 @@ FAMEResolvedContact FAMEResolvedContact::Resolve(const UAMEWeaponContact* Weapon
         const FAMEContactSounds* Sounds = Weapon->OutcomeSounds.Find(Outcome);
         Out.Sound = Sounds ? (bHeavy ? Sounds->Heavy : Sounds->Light).Get() : nullptr;
         if (!Out.Sound) Out.Sound = (bHeavy ? Weapon->Clean.Heavy : Weapon->Clean.Light).Get();
-        const bool bOwnEffect = Sounds && Sounds->Effect;
-        Out.Effect = bOwnEffect ? Sounds->Effect.Get() : Weapon->ContactEffect.Get();
-        Out.EffectSize = FMath::Clamp(bOwnEffect ? Sounds->EffectSize : Weapon->ContactEffectSize, .1f, 20.f);
+        Out.Effects = Sounds && !Sounds->Effects.IsEmpty() ? Sounds->Effects : Weapon->ContactEffects;
     }
     return Out;
 }
@@ -141,17 +139,23 @@ void UAMEMeleeComponent::MulticastContact_Implementation(UAMEWeaponContact* Weap
     PlaySound(this, Row.Sound, Location, 1.f);
 
     const float EffectScale = FMath::Clamp(Row.EffectScale, 0.f, 2.f) * FMath::Clamp(VFXScale.GetValueOnGameThread(), 0.f, 2.f);
-    if (EffectScale > 0.f && Row.Effect && !FVector(Normal).IsNearlyZero())
+    // Impact effects are authored to throw along their Z axis, off the surface they strike.
+    const FQuat Frame = FRotationMatrix::MakeFromZ(FVector(Normal)).ToQuat();
+    for (const FAMEContactEffect& Each : Row.Effects)
     {
-        auto* Effect = UNiagaraFunctionLibrary::SpawnSystemAtLocation(
-            this, Row.Effect, Location, FVector(Normal).Rotation(), FVector(EffectScale * Row.EffectSize));
-        if (Effect)
-        {
-            // UE 5.8 Niagara auto-destroys on completion. Cap the lifetime of misconfigured looping assets.
-            FTimerHandle Lifetime;
-            GetWorld()->GetTimerManager().SetTimer(Lifetime, FTimerDelegate::CreateWeakLambda(
-                Effect, [Effect] { Effect->DestroyComponent(); }), EffectSeconds, false);
-        }
+        if (EffectScale <= 0.f || !Each.Effect || FVector(Normal).IsNearlyZero()) continue;
+        const FRotator Facing = (Frame * Each.Rotation.Quaternion()).Rotator();
+        const FVector Scale(EffectScale * FMath::Clamp(Each.Size, .1f, 20.f));
+        auto* Effect = UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, Each.Effect, Location, Facing, Scale);
+        if (!Effect) continue;
+        // UE 5.8 Niagara auto-destroys on completion. Cap the lifetime of misconfigured looping assets.
+        FTimerManager& Timers = GetWorld()->GetTimerManager();
+        FTimerHandle Lifetime, Emission;
+        Timers.SetTimer(Lifetime, FTimerDelegate::CreateWeakLambda(Effect, [Effect] { Effect->DestroyComponent(); }),
+            EffectSeconds, false);
+        if (Each.Seconds > 0.f)
+            Timers.SetTimer(Emission, FTimerDelegate::CreateWeakLambda(Effect, [Effect] { Effect->Deactivate(); }),
+                FMath::Min(Each.Seconds, EffectSeconds), false);
     }
 
     // Both sides of the contact feel it, each on their own screen and controller.

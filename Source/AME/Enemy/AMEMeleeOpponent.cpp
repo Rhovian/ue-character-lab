@@ -251,13 +251,15 @@ void AAMEMeleeOpponent::HoldGuard()
 {
     // The same intent a player's guard button gives. A counter opening keeps the guard down until it is spent
     // or expires.
+    const bool bParry = IsDrill(EAMEOpponentDrill::Parry);
+    Melee->SetDeflectsEverything(bParry);
     Melee->SetGuardHeld(
-        IsDrill(EAMEOpponentDrill::Guard) && !Blade->IsSwinging() && !IsOpened() && !Melee->IsReacting());
+        (bParry || IsDrill(EAMEOpponentDrill::Guard)) && !Blade->IsSwinging() && !IsOpened() && !Melee->IsReacting());
 }
 
 bool AAMEMeleeOpponent::IsDrill(EAMEOpponentDrill Switch) const
 {
-    const bool bPlaced[] = { bEngagePlayers, bGuardEverything };
+    const bool bPlaced[] = { bEngagePlayers, bGuardEverything, bParryEverything };
     return DrillChoice[static_cast<int32>(Switch)].Get(bPlaced[static_cast<int32>(Switch)]);
 }
 
@@ -266,13 +268,22 @@ EAMEOpponentAttacks AAMEMeleeOpponent::GetAttacks() const
     return AttacksChoice.Get(Attacks);
 }
 
+FString AAMEMeleeOpponent::DescribeDrill(UWorld* World)
+{
+    // UE 5.8 TActorIterator asserts on a null world.
+    if (!World) return FString();
+    TActorIterator<AAMEMeleeOpponent> First(World);
+    if (!First) return FString();
+    const auto State = [&First](EAMEOpponentDrill Switch) { return First->IsDrill(Switch) ? TEXT("ON") : TEXT("off"); };
+    return FString::Printf(
+        TEXT("Opponent    [  attacks you: %s     =  with: %s     ]  guards: %s     '  parries: %s     \\  nobody can be defeated: %s"),
+        State(EAMEOpponentDrill::Engage), AttackNames[static_cast<int32>(First->GetAttacks())], State(EAMEOpponentDrill::Guard),
+        State(EAMEOpponentDrill::Parry), UAMEAbilitySystemComponent::IsDefeatOff() ? TEXT("ON") : TEXT("off"));
+}
+
 void AAMEMeleeOpponent::ShowDrill() const
 {
-    const auto State = [this](EAMEOpponentDrill Switch) { return IsDrill(Switch) ? TEXT("ON") : TEXT("off"); };
-    const FString Text = FString::Printf(
-        TEXT("Opponent    [  attacks you: %s     =  with: %s     ]  guards: %s     \\  nobody can be defeated: %s"),
-        State(EAMEOpponentDrill::Engage), AttackNames[static_cast<int32>(GetAttacks())], State(EAMEOpponentDrill::Guard),
-        UAMEAbilitySystemComponent::IsDefeatOff() ? TEXT("ON") : TEXT("off"));
+    const FString Text = DescribeDrill(GetWorld());
     UE_LOG(LogAMECombat, Log, TEXT("%s"), *Text);
     if (GEngine) GEngine->AddOnScreenDebugMessage(static_cast<uint64>(GetTypeHash(StaticClass())), 6.f, FColor::Yellow, Text);
 }
@@ -307,6 +318,9 @@ FAutoConsoleCommandWithWorldAndArgs DrillCommands[] = {
     { TEXT("AME.Opponent.Guard"), TEXT("Switch whether opponents hold a guard. Optional 0 or 1."),
         FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
         { AAMEMeleeOpponent::SwitchDrill(World, EAMEOpponentDrill::Guard, Args); }) },
+    { TEXT("AME.Opponent.Parry"), TEXT("Switch whether opponents deflect every strike they guard. Optional 0 or 1."),
+        FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+        { AAMEMeleeOpponent::SwitchDrill(World, EAMEOpponentDrill::Parry, Args); }) },
     { TEXT("AME.Opponent.Attacks"), TEXT("Step opponents through lights, heavies and the mix. Optional lights, heavies or mix."),
         FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
         { AAMEMeleeOpponent::SwitchAttacks(World, Args); }) },
