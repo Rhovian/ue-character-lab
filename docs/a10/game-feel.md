@@ -16,7 +16,7 @@ Set **Locomotion Stop Idle Sequence** and **Locomotion Stop Idle Upper Body Weig
 
 Lock-on keeps the player facing the selected enemy through grounded movement, swings, combo joins and recovery. Releasing lock returns facing to free combat. Free attacks retain their authored travel and facing, including on hit.
 
-Enable **Align Locked Forward Motion** on a move with a frontal advancing strike. The dagger set uses it on light 3. During a frontal lock it keeps the lunge’s signed forward advance on the live line to the target. The defender’s knockback still uses the attacker and defender positions at contact. To check a new set, start face-to-face at melee range and play the entire combo without repositioning either pawn between hits. Check the finisher against a floor line, then repeat from a flank and without lock.
+Enable **Align Locked Forward Motion** on a move with a frontal advancing strike. The dagger set uses it on light 3. During a frontal lock it keeps the lunge’s signed forward advance on the live line to the target. The defender’s knockback still uses the attacker and defender positions at contact. The moveset's **Strike Distance** stops every attack clip's own advance that far from the locked target, centre to centre, so the blade arrives at the body and the attacker's arm does not pass the defender's shoulder. The dagger set uses 90 cm: its shortest strike reaches 82 cm ahead of the attacker and the capsule it has to touch is 34 cm wide. Zero leaves every advance as authored. To check a new set, start face-to-face at melee range and play the entire combo without repositioning either pawn between hits. Check the finisher against a floor line, then repeat from a flank and without lock.
 
 For equipped walking, **Armed Walk Blend Space** selects the eight in-place `TwinDaggers_Walk_*_Loop` clips by travel relative to facing. Backward occupies both ends of the angle range. **Armed Walk Blend Scale** is 0.50 for daggers and defaults to 1 for other sets. The half-weight layer runs from the spine through the hands. GASP drives the lower body. The separate locked arm overlay is off. In PIE, press X to draw and let the transition settle. Walk freely, then press Q to lock and check all eight directions. Holding Shift hands off to jog.
 
@@ -29,9 +29,9 @@ Open the project's contact rules, `/Game/AME/Core/Combat/DA_ContactRules`, and e
 
 | Move | Hitstop | Open-floor peak travel | Heading from strike | Travel time |
 | --- | ---: | ---: | ---: | ---: |
-| Light 1 | 0.035 s | 50 cm | Away from attacker | 1.167 s |
-| Light 2 | 0.035 s | 55 cm | Away from attacker | 1.167 s |
-| Light 3 | 0.035 s | 500 cm | Away from attacker | 2.067 s |
+| Light 1 | 0.03 s | 50 cm | Away from attacker | 1.167 s |
+| Light 2 | 0.03 s | 55 cm | Away from attacker | 1.167 s |
+| Light 3 | 0.03 s | 500 cm | Away from attacker | 2.067 s |
 | Unmapped light | 0.035 s | 16 cm | Away from attacker | 0.12 s |
 | Standing or jogging heavy | 0.065 s | 26 cm | Away from attacker | 0.12 s |
 
@@ -52,16 +52,18 @@ In **Directional** on the opponent’s hit reaction set, the pack’s `Hit_R` tr
 
 ## Sound and camera
 
-`DA_ContactRules` holds the feel of every melee contact in the project: **Light** and **Heavy** for a clean contact and **Outcomes** for how a blocked or deflected contact departs from it. `/Game/AME/Combat/Data/DA_DaggerContact` holds only the dagger's sounds and its contact effect. The same rules play whoever swings and whoever is struck, so the engineer hears and feels the opponent's hits too. See [Shared melee core](../core/melee-core.md). The mono cues live in `/Game/AME/Combat/Audio` and use the project's spatial attenuation. The contact cues combine the project's GASP combat foley with a short synthetic blade accent. The parry cue is cut from two free Fab packs, Free Realistic Sword Sound Effects Pack and LOW END IMPACTS VOLUME ONE: each layer in `/Game/AME/Combat/Audio/Deflect` is a mono copy trimmed to start on the hit, since the pack files open with silence.
+`DA_ContactRules` holds the feel of every melee contact in the project: **Light** and **Heavy** for a clean contact and **Outcomes** for how a blocked or deflected contact departs from it. `/Game/AME/Combat/Data/DA_DaggerContact` holds only the dagger's sounds, its contact effect and its [blade trail](../core/melee-core.md#blade-trail). The same rules play whoever swings and whoever is struck, so the engineer hears and feels the opponent's hits too. See [Shared melee core](../core/melee-core.md). The mono cues live in `/Game/AME/Combat/Audio` and use the project's spatial attenuation. Every cue is cut from free Fab packs: the swing from Whoosh SFX Pack Lite, and the body hits, kick thuds, block and parry layers, draw and stow from 80 Sword & Gun Sounds. Each wave in the `Swing`, `Hit`, `Kick`, `Blocked`, `Parry` and `Stance` folders is a mono copy trimmed so it is within 3 dB of its loudest point about 10 ms after it starts, since the pack files open with silence or a slow build, and the copies in one slot are matched in loudness. A cue with several waves picks one at random, never the same twice running, at a pitch between 0.97 and 1.04. The heavy kick plays 8% lower. The cue's layer volume sets how loud the slot is: 0.92 for a light hit, 1 for a blocked light, 1 and 0.3 for the blocked heavy's two layers, 0.92 and 0.78 for the heavy hit's two layers, and 1, 1.25 and 0.5 for the parry's clash, ring and armour, so the contacts step up in that order. The pack folders and these copies are not version controlled.
 
 | Event | What to listen and look for |
 | --- | --- |
-| Miss | A quiet blade swish when the live window opens. The view stays steady. |
-| Light hit | Swish, a short dry contact at the blade hit point, and a small kick on the attacker's camera. Each connected combo step gets one contact. |
-| Standing or moving heavy | A fuller, lower contact and a stronger camera kick. A heavy counter uses the same response. |
-| A swing is blocked | A steel clang in place of the contact sound, lower and longer for a heavy. The dagger's **Outcome Sounds** hold the two sounds. In the contact rules, the **Blocked** outcome's **Feedback Scale** sets the share of the clean hit's camera kick, contact effect and rumble, initially 0.8. Its **Knockback Scale** sets the share of its knockback, initially 0.5, and **Hitstop Scale** starts at 1. Enable **Guard Everything** on the greybox opponent to test the engineer's swings, or hold guard against its combo. |
-| A swing is deflected | The parry. `SC_Dagger_Deflect` plays three layers at once, each a random pick that never repeats twice running: a steel clash, a short bright top pitched up, and a low thump. The dagger's **Deflected** outcome names the cue and the spark burst `NS_DaggerDeflect` in `/Game/AME/Combat/FX`: a project copy of the VFX pack's metal impact with the smoke removed and the sparks gone within 0.4 s, which carries its own flash of light. In the contact rules, the **Deflected** outcome sets feedback to 2 and a 4° camera punch, and times the beat. Both fighters freeze whole for 0.08 s, about the length of the flash. On release the attacker's recoil plays at full speed and each slides 15 cm from the other. A tenth of a second later, with the attacker visibly thrown open, the two play at a quarter speed for 0.2 s. |
-| Engineer blocks or deflects | A muted clack for a block. A brighter metal ring for a timed deflect. Press **[** during play to have the greybox opponent attack when testing defense. |
+| Miss | A quiet whoosh, `SC_Dagger_Swing`, and a steel-white ribbon behind each moving blade, both from 0.1 s before the live window opens, so the whoosh peaks as the blade arrives. The ribbon lasts until the window closes. The view stays steady. |
+| Light hit | Whoosh, one of two blade-into-body sounds (`SC_Dagger_Light`) at the blade hit point, and a small kick on the attacker's camera. Each connected combo step gets one contact. |
+| Standing or moving heavy | The light hit's sound with a cut into the body layered over it (`SC_Dagger_Heavy`), and a stronger camera kick. A heavy counter uses the same response. |
+| A kick lands | A low thud (`SC_Kick_Light`, `SC_Kick_Heavy`) in place of the blade's sound. The kick's live window names `DA_KickContact` in its **Contact** field; that asset is the dagger's apart from its clean sounds, so a blocked or parried kick is unchanged. |
+| A swing is blocked | A steel clang in place of the contact sound. A blocked light (`SC_Dagger_BlockedLight`) picks a single clash or a blade snapping. A blocked heavy (`SC_Dagger_BlockedHeavy`) plays the same, with a quiet hit on armour under it for depth. The dagger's **Outcome Sounds** hold the two cues. In the contact rules, the **Blocked** outcome's **Feedback Scale** sets the share of the clean hit's camera kick, contact effect and rumble, initially 0.8. Its **Knockback Scale** sets the share of its knockback, initially 0.5, and **Hitstop Scale** starts at 1. Enable **Guard Everything** on the greybox opponent to test the engineer's swings, or hold guard against its combo. |
+| A swing is deflected | The parry. `SC_Dagger_Parry` plays three layers at once: a metallic clash on the contact, a brighter ring that blooms about 0.1 s later and rings out for most of a second, and the blocked heavy's hit on armour underneath for depth. The ring is the loudest of the three. The earlier three-layer `SC_Dagger_Deflect` is still in the folder. The dagger's **Deflected** outcome names the cue and the spark burst `NS_DaggerDeflect` in `/Game/AME/Combat/FX`: a project copy of the VFX pack's metal impact with the smoke removed and the sparks gone within 0.4 s, which carries its own flash of light. In the contact rules, the **Deflected** outcome sets feedback to 2 and a 4° camera punch, and times the beat. Both fighters freeze whole for 0.08 s, about the length of the flash. On release the attacker's recoil plays at full speed and each slides 15 cm from the other. A tenth of a second later, with the attacker visibly thrown open, the two play at a quarter speed for 0.2 s. |
+| Draw and stow | A blade drawn from its sheath as the first dagger reaches the hand, and a slide ending in a clack as the last one is seated. Each is a Play Sound notify on `AM_Engineer_Draw` and `AM_Engineer_Stow`. |
+| Engineer blocks or deflects | The same clang for a block and the same parry cue for a timed deflect. Press **[** during play to have the greybox opponent attack when testing defense. |
 
 The starting shake strengths are **0.65** for lights and **1.2** for heavies, with a 0.14 s decay. Set either move's strength to zero to mute its kick. For a quick comparison during PIE, enter `ame.Contact.CameraShakeScale 0` in the console and restore it with `ame.Contact.CameraShakeScale 1`. The setting applies to the local view. Audio, hitstop, and knockback have independent controls. Clear an individual sound field to silence that cue.
 
@@ -69,7 +71,7 @@ AME plays impact presentation after gameplay confirms the outcome. ACF's collisi
 
 ## Contact effect and rumble
 
-`NS_DaggerContact` is an editable Niagara system in `/Game/AME/Combat/FX`. A clean blade hit spawns one short fan of seven sprites at the confirmed hit point, facing the surface normal. The dagger asset holds the system reference; the contact rules hold its light and heavy scale. Light uses 0.8 scale and heavy uses 1.2. The sprite lifetimes range from 85 to 150 ms. Its project material, `M_DaggerContact`, compensates for camera exposure to keep the small flecks visible under the greybox sun. The camera, sound, hitstop and shove are tuned separately.
+`NS_DaggerContact` is an editable Niagara system in `/Game/AME/Combat/FX`. A contact spawns one short fan of seven sprites at the contact point, facing back at the blade. The point is on the defender's body where the blade came nearest for a clean hit, and on the defender's guarding blade for a block or a deflect. The dagger asset holds the system reference and its **Contact Effect Size**, 4, which fits this asset; an outcome's own effect has its own **Effect Size**. The contact rules hold the light and heavy scale on top of that. Light uses 0.8 scale and heavy uses 1.2. The sprite lifetimes range from 85 to 150 ms. Its project material, `M_DaggerContact`, compensates for camera exposure to keep the small flecks visible under the greybox sun. The camera, sound, hitstop and shove are tuned separately.
 
 **Rumble Intensity** in the contact rules controls a 65 ms pulse on the local player's controller, for the attacker and the defender alike. A light contact starts at 0.18 intensity and a heavy at 0.32. A block scales that by 0.8 and a timed deflect by 1.3. The player's force-feedback setting applies. Those are provisional levels for a physical controller playtest.
 
@@ -77,8 +79,27 @@ AME plays impact presentation after gameplay confirms the outcome. ACF's collisi
 
 1. Start in stationary practice. Swing once out of range, then connect with a single light. Look for the contact accent at the blade. An empty swing gives you the swish alone.
 2. Chain the three lights, then compare the standing and forward jogging heavies. Watch for an accent that hangs over the following strike, shake that loses the target, or a shove that puts the next strike out of reach.
-3. In the PIE console, set `ame.Contact.VFXScale 0` to isolate the sound and camera. Set `ame.Contact.CameraShakeScale 0` or `ame.Contact.ForceFeedbackScale 0` to isolate individual layers. These settings default to `1`. Restore each after comparison.
+3. In the PIE console, set `ame.Contact.VFXScale 0` to isolate the sound and camera. Set `ame.Contact.CameraShakeScale 0`, `ame.Contact.ForceFeedbackScale 0`, `ame.Contact.SoundScale 0`, `ame.Contact.TrailScale 0` or `ame.Contact.HitstopScale 0` to isolate individual layers. These settings default to `1`. Restore each after comparison.
 4. With a controller, compare a light to a heavy. For defense, press **[** during play so the opponent attacks. Hold guard for the block, then time a fresh guard press for a deflect. Compare the two pulses against their sounds. Turn **Engage Players** off again for stationary practice.
+
+## Capturing an exchange
+
+`scripts/unreal/capture_exchange.py` plays an exchange in its own PIE session and records every frame, for looking at a contact without playing it. Close any running PIE first.
+
+```sh
+scripts/editor-py scripts/unreal/capture_exchange.py hit block miss taken guard deflect
+uv run python scripts/unreal/summarize_exchange.py runs/exchanges/<session> --sheets
+```
+
+The engineer's takes press the real keys: `hit`, `block` against a guarding opponent, and `miss` from out of reach. The opponent's takes switch its practice attacks on: `taken`, `guard` with the guard held, and `deflect`, which presses guard half a deflect window before the contact and needs `guard` or `taken` earlier in the same command to learn when that is. The game runs at a fixed 60 frames a second (`--fps`), so each frame is what a 60 Hz player sees.
+
+Each take folder holds `frames.json` and two pictures per frame: `side_*.png` from a fixed camera on one flank (`--side -1` for the other) and `view_*.png` from the player's camera, shake and punch included. The summary prints when the swing started and connected, how long each fighter was frozen and slowed, when and how far each moved, and what the camera did. `--sheets` writes `sheet_side.png` and `sheet_view.png`, sixteen frames around the contact. `--console "ame.Contact.HitstopScale 0"` runs a console command first, for comparing a take with a layer off. `--viewport-shot 4` also saves the real viewport four frames after each contact.
+
+`--sound` records what the game plays into `sound.wav` in each take folder. Those takes run in real time and take no pictures. The recording holds only the stretches where something was playing, so it gives each outcome's level, length and tone and not its timing.
+
+The player-view pictures draw the sky black while the camera punch is changing the field of view. That is the capture, not the game: the viewport shot shows the sky as it is.
+
+A freeze lasts whole frames and rounds up. At 60 frames a second the 0.03 s light freeze holds the contact pose for two frames after the contact frame, 0.033 s, the 0.065 s heavy freeze for four, 0.067 s, and the 0.08 s parry freeze for five, 0.083 s. A value over 0.033 s holds a third frame.
 
 ## Questions for later passes
 

@@ -103,6 +103,11 @@ public:
 
     const TArray<FAMEBladeMove>& GetChain(bool bHeavy) const { return bHeavy ? HeavyChain : LightChain; }
 
+    // How close a strike's own advance brings its wielder to the target it is locked on, centre to centre, so the
+    // blade arrives at the body and not past it. Zero leaves every advance as authored.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Attacks", meta = (ClampMin = "0", Units = "cm"))
+    float StrikeDistance = 0.f;
+
     // Every edge this stance cuts with, such as each of a pair of daggers. Every strike traces all of them.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Attacks")
     TArray<FAMEBlade> Blades;

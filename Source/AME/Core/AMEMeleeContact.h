@@ -8,6 +8,7 @@
 class UAnimMontage;
 class UAnimSequenceBase;
 class UCurveFloat;
+class UMaterialInterface;
 class UNiagaraSystem;
 class USkeletalMeshComponent;
 class USoundBase;
@@ -346,6 +347,10 @@ struct FAMEContactSounds
     // This outcome's own contact effect. Empty plays the weapon's.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Contact")
     TObjectPtr<UNiagaraSystem> Effect;
+
+    // How large this outcome's own effect is drawn, to fit the asset. The contact rules scale it further.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Contact", meta = (ClampMin = "0.1", ClampMax = "20"))
+    float EffectSize = 1.f;
 };
 
 // What one weapon sounds and looks like on contact. The feel comes from the contact rules.
@@ -365,8 +370,31 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Weapon")
     TObjectPtr<UNiagaraSystem> ContactEffect;
 
+    // How large the contact effect is drawn, to fit the asset. The contact rules scale it further.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Weapon", meta = (ClampMin = "0.1", ClampMax = "20"))
+    float ContactEffectSize = 1.f;
+
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Weapon")
     TObjectPtr<USoundBase> SwingSound;
+
+    // Draws the ribbon each blade leaves through a strike's live window. Empty leaves none. Its vertex alpha is
+    // the ribbon's fade, and its first texture coordinate runs from new to old along it and from base to tip
+    // across it.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Trail")
+    TObjectPtr<UMaterialInterface> TrailMaterial;
+
+    // How long a part of the ribbon lasts, and how solid it starts, for a light strike and a heavy one.
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Trail", meta = (ClampMin = "0", ClampMax = "1", Units = "s"))
+    float LightTrailSeconds = .18f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Trail", meta = (ClampMin = "0", ClampMax = "1"))
+    float LightTrailOpacity = .55f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Trail", meta = (ClampMin = "0", ClampMax = "1", Units = "s"))
+    float HeavyTrailSeconds = .3f;
+
+    UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Trail", meta = (ClampMin = "0", ClampMax = "1"))
+    float HeavyTrailOpacity = 1.f;
 
     // Leave empty to use the project's contact rules.
     UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Weapon")
@@ -378,6 +406,8 @@ struct FAMEResolvedContact
 {
     USoundBase* Sound = nullptr;
     UNiagaraSystem* Effect = nullptr;
+    // The effect asset's own size, apart from the feel's scale.
+    float EffectSize = 1.f;
     float ShakeStrength = 0.f;
     float EffectScale = 0.f;
     float RumbleIntensity = 0.f;

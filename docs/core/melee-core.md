@@ -10,7 +10,7 @@ An attacker calls `UAMEMeleeComponent::Strike` on its own component, on the serv
 2. Resolves the defender's guard to **Clean**, **Blocked** or **Deflected**. A guard covers its frontal arc, deflects inside its window when it was raised to deflect, and opens the attacker to the matching counter.
 3. Applies damage through `UAMEGameplayLibrary::ApplyResolvedHit`. A blocked hit deals the guard's chip fraction. A deflected strike deals none.
 4. Starts the defender's hit reaction on a clean hit, or its guard-hit phase on a block or deflect. A deflected attacker plays its own recoil.
-5. Plays the contact rules with the weapon's sound and effect: both at the contact point, camera shake and rumble for any local player on either side, hitstop on both characters and knockback on the defender.
+5. Plays the contact rules with the weapon's sound and effect: both at the contact point, which is on the defender's body where the blade came nearest or on the guarding blade that took the strike, camera shake and rumble for any local player on either side, hitstop on both characters and knockback on the defender.
 6. Tells the defender (`OnStruck`) and the attacker (`OnStrikeResolved`) what happened, for anything of their own.
 
 ## Moves
@@ -22,6 +22,8 @@ A `UAMEBladeMoveset` can name a **Parent**. The blade component resolves it when
 Combat is locked. A swing starts and a guard is held only against a live enemy its owner is locked on (`IAMECombatControls::IsLockedOnEnemy`). Each pawn answers through `GetLockedTarget`: the player's lock-on component with its lock, the opponent with the nearest player inside its **Acquisition Radius**, whether or not it is set to attack. A guard drops when the lock ends. The lock is focus and not exclusivity, so the blade still hits whoever it reaches.
 
 A swing is one activation of the attack ability. It plays the move's montage and holds movement. Each **AME Blade Window** in the montage is one strike: while it is open every blade in the moveset's **Blades** is traced, and each target is hit once, by whichever blade reaches it. A montage with several windows strikes several times and can hit the same target with each. Every hit deals the move's damage and gives its reaction, built from the move, where it landed and its weight. The next move of a chain waits for the last window to close. A strike that is not a blade names its own line: **Trace Start** and **Trace End** on its window, such as a kick's shin and foot, are traced in place of the blades for that strike only, so one move can cut and then kick.
+
+A moveset's **Strike Distance** is how close an attack clip's own advance brings its wielder to the target it is locked on, centre to centre. The blade component takes the rest of the advance out of the clip's root motion, for the engineer and the opponent alike, so a lunge ends with the blade at the body. It never pushes a wielder back out, and zero leaves every advance as authored. A character whose lock-on component shapes its swings applies the same limit there.
 
 A chain is a run of positions. **Light Chain** and **Heavy Chain** hold the light and the heavy of each position, and a chain can take either at every position: a light can follow a heavy and a heavy a light. A moveset with no heavy chain has lights only.
 
@@ -72,11 +74,21 @@ An outcome can also add what a clean contact lacks. Each of these is off at zero
 
 The freeze and the slow stretch take animation time from both characters. A deflected attacker's recoil lasts longer by that time, so its clip still plays in full and the opening it gives is not shortened. The guard pose runs on the melee component's clock, not the mesh's, and takes the same time out, so a guarding character's arms hold and slow with its body.
 
-`UAMEWeaponContact` holds only what belongs to a weapon: its clean sounds, a sound and an effect per outcome where they differ, its contact effect and its swing sound. `/Game/AME/Combat/Data/DA_DaggerContact` is the dagger's. A weapon with no outcome sound plays its clean sound, and a strike with no weapon asset still gets the full feel in silence. A weapon can name its own rules in **Rules Override** when it must feel different.
+`UAMEWeaponContact` holds only what belongs to a weapon: its clean sounds, a sound and an effect per outcome where they differ, its contact effect and that effect's size, its swing sound and its blade trail. The swing sound starts 0.1 s before each live window opens, or as it opens when the clip reaches it sooner. A strike whose contact is not the weapon's, such as a kick, names its own `UAMEWeaponContact` in its live window's **Contact** field. `/Game/AME/Combat/Data/DA_DaggerContact` is the dagger's. A weapon with no outcome sound plays its clean sound, and a strike with no weapon asset still gets the full feel in silence. A weapon can name its own rules in **Rules Override** when it must feel different.
 
 A melee component names what its owner strikes with in **Weapon Contact**. The engineer's comes from the equipped stance's moveset, as do its **Guard** tuning and **Guard Clips**. Its **Reactions** are set on the component in `BP_Engineer_CMC`.
 
-`ame.Contact.CameraShakeScale`, `ame.Contact.VFXScale` and `ame.Contact.ForceFeedbackScale` scale the local layers during PIE.
+`ame.Contact.CameraShakeScale`, `ame.Contact.VFXScale`, `ame.Contact.ForceFeedbackScale`, `ame.Contact.SoundScale` and `ame.Contact.TrailScale` scale the local layers during PIE. `ame.Contact.HitstopScale` scales every freeze and slow stretch, and the reaction time that goes with them.
+
+### Blade trail
+
+Each blade of the moveset leaves a ribbon through a strike: `UAMEBladeTrailComponent` draws it on every machine from the pose that machine plays, between the same two sockets the strike traces. The ribbon starts 0.1 s before the strike's live window opens, fading in over the frame before that, and grows until the window closes. A window that names its own line, such as a kick, leaves none. The ribbon needs no notify of its own: the blade component gives its owner the trail, which follows the blades through every attack clip of the moveset.
+
+- The weapon's **Trail Material** draws it, and no material means no trail. `/Game/AME/Combat/FX/M_BladeTrail` is the dagger's. A material reads the fade from the vertex alpha, and the first texture coordinate runs from new to old along the ribbon and from the blade's base to its tip across it.
+- **Light Trail Seconds** and **Light Trail Opacity** set how long a part of the ribbon lasts and how solid it starts for a light strike, initially 0.18 s and 0.55. The heavy's pair starts at 0.3 s and 1.
+- The ribbon ages on the body's animation clock, so it holds in the air through a freeze and fades slowly through a slow stretch. The 0.1 s lead is on the same clock.
+- A blade moving slower than 150 cm/s leaves nothing and one at 600 cm/s or more leaves its whole ribbon, so a dagger that only rides the body through a strike draws no smear.
+- A strike that is interrupted stops adding to its ribbon, and what is drawn fades out where it is.
 
 ## Player input
 

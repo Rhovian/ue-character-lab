@@ -102,9 +102,11 @@ void UAMECombatLockOnComponent::BeginPlay()
         AddTickPrerequisiteComponent(FindObjectFast<UActorComponent>(Character, TEXT("AC_PreCMCTick")));
         auto* Movement = Character->GetCharacterMovement();
         Movement->AddTickPrerequisiteComponent(this);
-        // UE 5.8 MotionWarpingCharacterAdapter binds PreConvert. Preserve any existing post handler.
-        if (!Movement->ProcessRootMotionPostConvertToWorld.IsBound())
-            Movement->ProcessRootMotionPostConvertToWorld.BindUObject(this, &ThisClass::ConvertLockedRootMotion);
+        // UE 5.8 MotionWarpingCharacterAdapter binds PreConvert. Preserve any existing post handler but the
+        // blade component's, whose strike distance this one applies itself.
+        auto& Convert = Movement->ProcessRootMotionPostConvertToWorld;
+        if (!Convert.IsBound() || Convert.IsBoundToObject(Character->FindComponentByClass<UAMEBladeTraceComponent>()))
+            Convert.BindUObject(this, &ThisClass::ConvertLockedRootMotion);
         Character->ReceiveControllerChangedDelegate.AddDynamic(this, &ThisClass::ControllerChanged);
         Character->OnCharacterMovementUpdated.AddDynamic(this, &ThisClass::TurnLockedBody);
         AddTickPrerequisiteActor(Character->GetController());
@@ -341,20 +343,20 @@ FTransform UAMECombatLockOnComponent::ConvertLockedRootMotion(
     FRotator RootRotation = Motion.GetRotation().Rotator();
     RootRotation.Yaw = 0.;
     LockedMotion.SetRotation(RootRotation.Quaternion());
-    if (!Blade->Moveset->IsAttackMontage(Montage, true)) return LockedMotion;
+    if (!Blade->Moveset->IsAttackMontage(Montage, true)) return Blade->LimitAdvance(LockedMotion, Target);
 
     const FVector Line = (Target->GetActorLocation() - Character->GetActorLocation()).GetSafeNormal2D();
     const FVector Forward = Character->GetActorForwardVector().GetSafeNormal2D();
     const FVector DefenderBack = -Target->GetActorForwardVector().GetSafeNormal2D();
     if (FVector::DotProduct(Line, Forward) < FrontalDot || FVector::DotProduct(Line, DefenderBack) < FrontalDot)
-        return LockedMotion;
+        return Blade->LimitAdvance(LockedMotion, Target);
     FVector ComboLine;
     if (Character->GetLocalRole() != ROLE_SimulatedProxy
         && (Blade->GetComboLock(ComboLine) != Target || FVector::DotProduct(Line, ComboLine) < FrontalDot))
-        return LockedMotion;
+        return Blade->LimitAdvance(LockedMotion, Target);
 
     const FVector Travel = Motion.GetTranslation();
     // Keep the signed authored advance, with no extra translation to reach the target.
     LockedMotion.SetTranslation(Line * FVector::DotProduct(Travel, Forward) + FVector(0., 0., Travel.Z));
-    return LockedMotion;
+    return Blade->LimitAdvance(LockedMotion, Target);
 }

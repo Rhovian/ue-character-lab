@@ -38,5 +38,7 @@ void UAMEBladeTraceComponent::ClearOpening()
 
 bool UAMEBladeTraceComponent::ApplyBladeHit(const FHitResult& Hit)
 {
-    return Melee && Melee->Strike(FAMEMeleeStrike(Move, Hit, bHeavySwing));
+    FAMEMeleeStrike Strike(Move, Hit, bHeavySwing);
+    Strike.Weapon = StrikeContact;
+    return Melee && Melee->Strike(Strike);
 }

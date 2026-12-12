@@ -53,6 +53,9 @@ public:
     bool IsWindingUp() const { return SwingAbility && !bWindowOpened; }
     // The target and line a chain committed to when it began.
     AActor* GetComboLock(FVector& OutDirection) const;
+    // An attack clip's root motion for this frame, without the part that would carry the owner inside the
+    // moveset's strike distance of Target.
+    FTransform LimitAdvance(const FTransform& Motion, const AActor* Target) const;
 
 
 protected:
@@ -72,9 +75,15 @@ private:
     // The blades this swing traces, and whether a strike's window is open now.
     TArray<FAMEBlade> SwingBlades;
     bool bWindowLive = false;
+    // The open window's own contact, when its strike names one.
+    UPROPERTY(Transient)
+    TObjectPtr<UAMEWeaponContact> StrikeContact;
+    // The opening time of the last window whose swing has sounded.
+    float SwingSoundedTo = -1.f;
     // Who this strike has hit, by any blade. Each of a move's windows is a strike of its own.
     TSet<TWeakObjectPtr<AActor>> StruckThisStrike;
-    TArray<FAMEBlade> GetBlades(const FAMEBladeMove& Attack) const;
+    TArray<FAMEBlade> GetBlades(const UAnimMontage* Montage) const;
+    friend class UAMEBladeTrailComponent;
     TWeakObjectPtr<UCharacterMovementComponent> SwingMovement;
     uint16 HoldSourceID = 0;
     double SavedYawRate = 0;
@@ -103,6 +112,10 @@ private:
         const UAMEBladeWindowNotifyState& Window);
     void EndBladeWindow(USkeletalMeshComponent* Mesh, UAnimSequenceBase* Animation);
     void CloseWindow();
+    // Plays the swing sound of each strike whose window is about to open, and of Opened if it has not sounded.
+    void SoundSwing(const UAMEBladeWindowNotifyState* Opened = nullptr);
+    // The root-motion step of an owner with nothing else shaping its swings.
+    FTransform ConvertSwingMotion(const FTransform& Motion, UCharacterMovementComponent* Movement, float DeltaSeconds);
     UFUNCTION()
     void HandleBladeHit(const FHitResult& Hit);
     bool ApplyBladeHit(const FHitResult& Hit);

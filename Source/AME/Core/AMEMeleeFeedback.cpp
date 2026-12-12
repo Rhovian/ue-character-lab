@@ -30,10 +30,15 @@ namespace
         TEXT("Scale local melee contact effects. 0 disables them."));
     TAutoConsoleVariable<float> ForceFeedbackScale(TEXT("ame.Contact.ForceFeedbackScale"), 1.f,
         TEXT("Scale local melee contact rumble. 0 disables new pulses."));
+    TAutoConsoleVariable<float> HitstopScale(TEXT("ame.Contact.HitstopScale"), 1.f,
+        TEXT("Scale melee contact freezes and slow stretches. 0 disables them."));
+    TAutoConsoleVariable<float> SoundScale(TEXT("ame.Contact.SoundScale"), 1.f,
+        TEXT("Scale local melee swing and contact sounds. 0 disables them."));
 
     void PlaySound(const UObject* Context, USoundBase* Sound, const FVector& Location, float Volume)
     {
-        if (!Sound) return;
+        Volume *= FMath::Clamp(SoundScale.GetValueOnGameThread(), 0.f, 2.f);
+        if (!Sound || Volume <= 0.f) return;
         const auto* Attenuation = Sound->GetAttenuationSettingsToApply();
         // SpawnSoundAtLocation uses the asset's attenuation unless an override is supplied.
         auto* Fallback = Attenuation && Attenuation->bSpatialize ? nullptr : GetMutableDefault<USoundAttenuation>();
@@ -91,13 +96,17 @@ FAMEResolvedContact FAMEResolvedContact::Resolve(const UAMEWeaponContact* Weapon
         Out.KnockbackScale = FMath::Clamp(Scale->KnockbackScale, 0.f, 1.f);
         Out.KnockbackDistance *= Out.KnockbackScale;
     }
-    Out.HitstopSeconds = FMath::Clamp(Out.HitstopSeconds, 0.f, .12f);
+    const float Stop = FMath::Clamp(HitstopScale.GetValueOnGameThread(), 0.f, 1.f);
+    Out.HitstopSeconds = FMath::Clamp(Out.HitstopSeconds, 0.f, .12f) * Stop;
+    Out.SlowSeconds *= Stop;
     if (Weapon)
     {
         const FAMEContactSounds* Sounds = Weapon->OutcomeSounds.Find(Outcome);
         Out.Sound = Sounds ? (bHeavy ? Sounds->Heavy : Sounds->Light).Get() : nullptr;
         if (!Out.Sound) Out.Sound = (bHeavy ? Weapon->Clean.Heavy : Weapon->Clean.Light).Get();
-        Out.Effect = Sounds && Sounds->Effect ? Sounds->Effect.Get() : Weapon->ContactEffect.Get();
+        const bool bOwnEffect = Sounds && Sounds->Effect;
+        Out.Effect = bOwnEffect ? Sounds->Effect.Get() : Weapon->ContactEffect.Get();
+        Out.EffectSize = FMath::Clamp(bOwnEffect ? Sounds->EffectSize : Weapon->ContactEffectSize, .1f, 20.f);
     }
     return Out;
 }
@@ -125,16 +134,17 @@ void UAMEMeleeComponent::MulticastContact_Implementation(UAMEWeaponContact* Weap
 {
     if (GetNetMode() == NM_DedicatedServer) return;
     const FAMEResolvedContact Row = FAMEResolvedContact::Resolve(Weapon, Outcome, bHeavy);
-    UE_LOG(LogAMECombat, Verbose, TEXT("AME_CONTACT World=%s Attacker=%s Defender=%s Event=%u Outcome=%s Heavy=%d"),
-        *GetNameSafe(GetWorld()), *GetNameSafe(GetOwner()), *GetNameSafe(Defender), EventId,
-        *UEnum::GetValueAsString(Outcome), bHeavy);
+    UE_LOG(LogAMECombat, Verbose,
+        TEXT("AME_CONTACT World=%s Time=%.4f Attacker=%s Defender=%s Event=%u Outcome=%s Heavy=%d Freeze=%.3f Slow=%.3f"),
+        *GetNameSafe(GetWorld()), GetWorld()->GetTimeSeconds(), *GetNameSafe(GetOwner()), *GetNameSafe(Defender), EventId,
+        *UEnum::GetValueAsString(Outcome), bHeavy, Row.HitstopSeconds, Row.SlowSeconds);
     PlaySound(this, Row.Sound, Location, 1.f);
 
     const float EffectScale = FMath::Clamp(Row.EffectScale, 0.f, 2.f) * FMath::Clamp(VFXScale.GetValueOnGameThread(), 0.f, 2.f);
     if (EffectScale > 0.f && Row.Effect && !FVector(Normal).IsNearlyZero())
     {
         auto* Effect = UNiagaraFunctionLibrary::SpawnSystemAtLocation(
-            this, Row.Effect, Location, FVector(Normal).Rotation(), FVector(EffectScale));
+            this, Row.Effect, Location, FVector(Normal).Rotation(), FVector(EffectScale * Row.EffectSize));
         if (Effect)
         {
             // UE 5.8 Niagara auto-destroys on completion. Cap the lifetime of misconfigured looping assets.

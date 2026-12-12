@@ -210,6 +210,10 @@ private:
     float RecoveryFacingYaw = 0.f;
 
     void PlayContact(const FAMEMeleeContact& Contact, const FAMEMeleeStrike& Strike);
+    // Where a contact shows and sounds: on the defender's guarding blade when the guard took the strike, and
+    // otherwise on the defender's body where the blade came nearest. The sweep's own impact point is on the
+    // capsule, well outside both. OutNormal points from there back at the blade.
+    static FVector FindContactPoint(const FAMEMeleeContact& Contact, const FHitResult& Hit, FVector& OutNormal);
     void Struck(const FAMEMeleeContact& Contact);
 
     bool CanHoldGuard() const;

@@ -13,7 +13,7 @@ public class AME : ModuleRules
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine",
 			"GameplayAbilities", "GameplayTags", "GameplayTasks", "CollisionsManager",
 			"StateTreeModule", "GameplayStateTreeModule", "DeveloperSettings", "NavigationSystem", "EnhancedInput", "InputCore", "IKRig" });
-		PrivateDependencyModuleNames.Add("Niagara");
+		PrivateDependencyModuleNames.AddRange(new string[] { "Niagara", "ProceduralMeshComponent" });
 		PrivateDependencyModuleNames.AddRange(new string[] { "AnimGraphRuntime", "BlendStack", "AnimationWarpingRuntime" });
 	}
 }

@@ -1,6 +1,7 @@
 #include "AMEBladeTraceComponent.h"
 
 #include "AMEBladeMotion.h"
+#include "AMEBladeTrailComponent.h"
 #include "AMEBladeWindowNotifyState.h"
 #include "AMEBladeAttackAbility.h"
 
@@ -9,6 +10,7 @@
 #include "ACMCollisionsMasterComponent.h"
 #include "AbilitySystemComponent.h"
 #include "Abilities/GameplayAbility.h"
+#include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
@@ -51,8 +53,14 @@ void UAMEBladeTraceComponent::BeginPlay()
         // GASP's AC_PreCMCTick runs UpdateRotation_PreCMC, which rewrites RotationRate.
         AddTickPrerequisiteComponent(FindObjectFast<UActorComponent>(Character, TEXT("AC_PreCMCTick")));
         if (UCharacterMovementComponent* Movement = Character->GetCharacterMovement())
+        {
             Movement->AddTickPrerequisiteComponent(this);
+            // An owner's lock-on component takes this over to shape the swing's line as well.
+            if (!Movement->ProcessRootMotionPostConvertToWorld.IsBound())
+                Movement->ProcessRootMotionPostConvertToWorld.BindUObject(this, &ThisClass::ConvertSwingMotion);
+        }
         SetupCollisionManager(Character->GetMesh(), { ECC_Pawn });
+        UAMEBladeTrailComponent::Attach(*this, *Character->GetMesh());
         SetActorOwner(GetOwner());
         const AGameModeBase* GameMode = GetWorld() ? GetWorld()->GetAuthGameMode() : nullptr;
         if (UACMCollisionsMasterComponent* Master = GameMode
@@ -186,6 +194,27 @@ int32 UAMEBladeTraceComponent::TakeJoin(float Position, bool& bOutHeavy)
     return ++Chain.Step;
 }
 
+FTransform UAMEBladeTraceComponent::LimitAdvance(const FTransform& Motion, const AActor* Target) const
+{
+    const auto* Character = Cast<ACharacter>(GetOwner());
+    const auto* Instance = Character ? Character->GetRootMotionAnimMontageInstance() : nullptr;
+    if (!Target || !Instance || !Moveset || Moveset->StrikeDistance <= 0.f || !Moveset->IsAttackMontage(Instance->Montage))
+        return Motion;
+    const FVector Offset = Target->GetActorLocation() - Character->GetActorLocation();
+    const FVector Line = Offset.GetSafeNormal2D();
+    const double Advance = FVector::DotProduct(Motion.GetTranslation(), Line);
+    const double Room = FMath::Max(Offset.Size2D() - Moveset->StrikeDistance, 0.);
+    if (Advance <= Room) return Motion;
+    FTransform Limited = Motion;
+    Limited.AddToTranslation(Line * (Room - Advance));
+    return Limited;
+}
+
+FTransform UAMEBladeTraceComponent::ConvertSwingMotion(const FTransform& Motion, UCharacterMovementComponent* Movement, float)
+{
+    return LimitAdvance(Motion, IAMECombatControls::FindLockedTarget(Movement->GetCharacterOwner()));
+}
+
 AActor* UAMEBladeTraceComponent::GetComboLock(FVector& OutDirection) const
 {
     OutDirection = ComboLockDirection;
@@ -210,11 +239,10 @@ bool UAMEBladeTraceComponent::IsContactResolved(float Position)
     return LastEnd >= 0.f && Position >= LastEnd;
 }
 
-TArray<FAMEBlade> UAMEBladeTraceComponent::GetBlades(const FAMEBladeMove& Attack) const
+TArray<FAMEBlade> UAMEBladeTraceComponent::GetBlades(const UAnimMontage* Montage) const
 {
     TArray<FAMEBlade> Blades = Moveset ? Moveset->Blades : TArray<FAMEBlade>();
     // A montage with authored weapon tracks says where its own first blade is.
-    const UAnimMontage* Montage = Attack.GetMontage();
     const auto* Motion = Montage ? Montage->FindMetaDataByClass<UAMEBladeMotion>() : nullptr;
     if (Motion && !Blades.IsEmpty())
     {
@@ -256,7 +284,7 @@ const TCHAR* UAMEBladeTraceComponent::GetConfigurationError(
     if (Mesh->bEnableUpdateRateOptimizations) return TEXT("Disable update-rate optimizations on hidden mannequin");
     if (!GameMode || !GameMode->FindComponentByClass<UACMCollisionsMasterComponent>())
         return TEXT("Authoritative game mode requires ACF collision master");
-    const TArray<FAMEBlade> Blades = GetBlades(Attack);
+    const TArray<FAMEBlade> Blades = GetBlades(Attack.GetMontage());
     if (Blades.IsEmpty()) return TEXT("The moveset names no blade to trace");
     for (const FAMEBlade& Blade : Blades)
     {
@@ -344,6 +372,7 @@ bool UAMEBladeTraceComponent::BeginSwing(UGameplayAbility* Ability, UAbilitySyst
     Move = GetMove(bHeavy, bMovingHeavy, Step);
     bHeavySwing = bHeavy;
     bWindowOpened = false;
+    SwingSoundedTo = -1.f;
     // CMC gives animation root motion precedence. The zero source holds movement until control is released.
     TSharedPtr<FRootMotionSource_ConstantForce> Hold = MakeShared<FRootMotionSource_ConstantForce>();
     // UE 5.8 FRootMotionSource::Matches uses InstanceName for server-to-owner ID matching.
@@ -358,7 +387,7 @@ bool UAMEBladeTraceComponent::BeginSwing(UGameplayAbility* Ability, UAbilitySyst
     Movement->RotationRate.Yaw = 0;
     SetComponentTickEnabled(true);
     if (!Character->HasAuthority()) return true;
-    SwingBlades = GetBlades(Move);
+    SwingBlades = GetBlades(Move.GetMontage());
     return true;
 }
 
@@ -378,6 +407,7 @@ void UAMEBladeTraceComponent::TickComponent(float DeltaTime, ELevelTick TickType
         else if (GetWorld()->GetTimeSeconds() - Chain.HeldSince >= Moveset->Windup.Window) StartHeldPress(true);
         return;
     }
+    SoundSwing();
     // The windup and a join each end one ability to start another, so each step reads the swing afresh.
     if (auto* Attack = Cast<UAMEBladeAttackAbility>(SwingAbility.Get()))
     {
@@ -425,6 +455,7 @@ void UAMEBladeTraceComponent::BeginBladeWindow(USkeletalMeshComponent* Mesh, UAn
         // report the same target: the strike's own list keeps it to one hit.
         UE_LOG(LogAMECombat, Verbose, TEXT("Blade notify begin: %s"), *GetNameSafe(GetOwner()));
         StruckThisStrike.Reset();
+        StrikeContact = Window.Contact;
         for (int32 Index = 0; Index < Edges.Num(); ++Index)
         {
             FTraceInfo Trace;
@@ -435,7 +466,28 @@ void UAMEBladeTraceComponent::BeginBladeWindow(USkeletalMeshComponent* Mesh, UAn
             StartSingleTrace(FName(BladeTraceName, Index + 1));
         }
         bWindowOpened = bWindowLive = true;
-        if (Melee && !Edges.IsEmpty()) Melee->EmitSwing(Mesh->GetSocketLocation(Edges[0].Start));
+        SoundSwing(&Window);
+    }
+}
+
+void UAMEBladeTraceComponent::SoundSwing(const UAMEBladeWindowNotifyState* Opened)
+{
+    const auto* Character = Cast<ACharacter>(GetOwner());
+    const USkeletalMeshComponent* Mesh = Character ? Character->GetMesh() : nullptr;
+    const UAnimInstance* Anim = Mesh ? Mesh->GetAnimInstance() : nullptr;
+    if (!Melee || !Anim || SwingBlades.IsEmpty() || !IsSwingPlaying()) return;
+    // The sound leads its window as the ribbon does, so the whoosh peaks as the blade arrives. A window that
+    // opens sooner than that into the clip sounds as it opens.
+    const float Position = Anim->Montage_GetPosition(Move.GetMontage());
+    const float Lead = UAMEBladeTrailComponent::LeadSeconds * Move.PlayRate;
+    for (const FAnimNotifyEvent& Event : Move.GetMontage()->Notifies)
+    {
+        const auto* Window = Cast<UAMEBladeWindowNotifyState>(Event.NotifyStateClass);
+        const float Opens = Event.GetTriggerTime();
+        if (!Window || Opens <= SwingSoundedTo) continue;
+        if (Window != Opened && (Position < Opens - Lead || Position >= Opens)) continue;
+        SwingSoundedTo = Opens;
+        Melee->EmitSwing(Mesh->GetSocketLocation(Window->TraceStart.IsNone() ? SwingBlades[0].Start : Window->TraceStart));
     }
 }
 
@@ -505,5 +557,9 @@ void UAMEBladeTraceComponent::EndPlay(const EEndPlayReason::Type Reason)
 {
     FinishSwing(SwingAbility);
     OnCollisionDetected.RemoveDynamic(this, &UAMEBladeTraceComponent::HandleBladeHit);
+    const auto* Character = Cast<ACharacter>(GetOwner());
+    if (auto* Movement = Character ? Character->GetCharacterMovement() : nullptr;
+        Movement && Movement->ProcessRootMotionPostConvertToWorld.IsBoundToObject(this))
+        Movement->ProcessRootMotionPostConvertToWorld.Unbind();
     Super::EndPlay(Reason);
 }

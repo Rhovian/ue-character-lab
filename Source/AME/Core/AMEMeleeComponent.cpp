@@ -1,11 +1,14 @@
 #include "AMEMeleeComponent.h"
 
 #include "AMEAbilitySystemComponent.h"
+#include "AMEBladeMoveset.h"
+#include "AMEBladeTraceComponent.h"
 #include "AMECombatSettings.h"
 #include "AMEGameplayLibrary.h"
 #include "AMEGameplayTags.h"
 #include "AMEImpactHitstopComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Curves/CurveFloat.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
@@ -247,15 +250,57 @@ bool UAMEMeleeComponent::Strike(const FAMEMeleeStrike& Strike)
     return !bDeflected;
 }
 
+FVector UAMEMeleeComponent::FindContactPoint(const FAMEMeleeContact& Contact, const FHitResult& Hit, FVector& OutNormal)
+{
+    const auto* Target = Cast<ACharacter>(Contact.Defender);
+    // A blade sweep runs from the blade's base to its tip. Anything else keeps the point it reported.
+    if (!Target || Hit.TraceStart.ContainsNaN() || Hit.TraceEnd.ContainsNaN() || Hit.TraceStart.Equals(Hit.TraceEnd, 1.))
+        return Hit.ImpactPoint;
+    FVector OnBlade = Hit.ImpactPoint;
+    FVector Point = Hit.ImpactPoint;
+    double Nearest = TNumericLimits<double>::Max();
+    const auto* Guard = Target->FindComponentByClass<UAMEBladeTraceComponent>();
+    const USkeletalMeshComponent* Mesh = Target->GetMesh();
+    if (Contact.Outcome != EAMEContactOutcome::Clean && Guard && Guard->Moveset && Mesh)
+    {
+        for (const FAMEBlade& Blade : Guard->Moveset->Blades)
+        {
+            if (!Mesh->DoesSocketExist(Blade.Start) || !Mesh->DoesSocketExist(Blade.End)) continue;
+            FVector OnStrike, OnGuard;
+            FMath::SegmentDistToSegmentSafe(Hit.TraceStart, Hit.TraceEnd, Mesh->GetSocketLocation(Blade.Start),
+                Mesh->GetSocketLocation(Blade.End), OnStrike, OnGuard);
+            if (const double Gap = FVector::DistSquared(OnStrike, OnGuard); Gap < Nearest)
+            {
+                Nearest = Gap;
+                OnBlade = OnStrike;
+                Point = OnGuard;
+            }
+        }
+    }
+    if (Nearest == TNumericLimits<double>::Max())
+    {
+        // The body is a column up the middle of the capsule, a share of its radius thick.
+        constexpr float BodyShare = .4f;
+        const auto* Capsule = Target->GetCapsuleComponent();
+        const FVector Half(0., 0., Capsule->GetScaledCapsuleHalfHeight() - Capsule->GetScaledCapsuleRadius());
+        FVector OnAxis;
+        FMath::SegmentDistToSegmentSafe(Hit.TraceStart, Hit.TraceEnd, Target->GetActorLocation() - Half,
+            Target->GetActorLocation() + Half, OnBlade, OnAxis);
+        Point = OnAxis + (OnBlade - OnAxis).GetClampedToMaxSize(BodyShare * Capsule->GetScaledCapsuleRadius());
+    }
+    if (const FVector Out = (OnBlade - Point).GetSafeNormal(); !Out.IsNearlyZero()) OutNormal = Out;
+    return Point;
+}
+
 void UAMEMeleeComponent::PlayContact(const FAMEMeleeContact& Contact, const FAMEMeleeStrike& Strike)
 {
     UAMEWeaponContact* Weapon = Strike.Weapon ? Strike.Weapon : WeaponContact.Get();
     const AActor* Attacker = GetOwner();
     FVector Normal = Strike.Hit.ImpactNormal.ContainsNaN() ? FVector::ZeroVector : Strike.Hit.ImpactNormal.GetSafeNormal();
     if (Normal.IsNearlyZero()) Normal = -Attacker->GetActorForwardVector();
-    if (!Strike.Hit.ImpactPoint.ContainsNaN())
-        MulticastContact(Weapon, Contact.Outcome, Contact.bHeavy, Strike.Hit.ImpactPoint, Normal, Contact.Defender,
-            ++FeedbackSerial);
+    const FVector Point = FindContactPoint(Contact, Strike.Hit, Normal);
+    if (!Point.ContainsNaN())
+        MulticastContact(Weapon, Contact.Outcome, Contact.bHeavy, Point, Normal, Contact.Defender, ++FeedbackSerial);
 
     auto* Target = Cast<ACharacter>(Contact.Defender);
     if (!IsValid(Target)) return;
